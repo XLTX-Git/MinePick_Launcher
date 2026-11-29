@@ -30,16 +30,12 @@
     <td align="center"><sub>Ресурсы</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_en.png" width="720" alt="Инструменты › Сетевая игра"/></td>
+    <td><img src="docs/screenshots/link_en.png" width="480" alt="Инструменты › Сетевая игра"/></td>
+    <td><img src="docs/screenshots/diagnosis_en.png" width="480" alt="Диалог диагностики сбоя"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Инструменты › Сетевая игра</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_en.png" width="720" alt="Диалог диагностики сбоя"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>Диалог диагностики сбоя</sub></td>
+    <td align="center"><sub>Инструменты › Сетевая игра</sub></td>
+    <td align="center"><sub>Диалог диагностики сбоя</sub></td>
   </tr>
 </table>
 

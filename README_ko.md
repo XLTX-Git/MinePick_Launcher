@@ -30,16 +30,12 @@ Modrinth & CurseForge 리소스, Fabric/Forge/NeoForge/Quilt 로더, 격리된 �
     <td align="center"><sub>리소스</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_en.png" width="720" alt="도구 › 멀티플레이"/></td>
+    <td><img src="docs/screenshots/link_en.png" width="480" alt="도구 › 멀티플레이"/></td>
+    <td><img src="docs/screenshots/diagnosis_en.png" width="480" alt="크래시 진단 대화 상자"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>도구 › 멀티플레이</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_en.png" width="720" alt="크래시 진단 대화 상자"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>크래시 진단 대화 상자</sub></td>
+    <td align="center"><sub>도구 › 멀티플레이</sub></td>
+    <td align="center"><sub>크래시 진단 대화 상자</sub></td>
   </tr>
 </table>
 

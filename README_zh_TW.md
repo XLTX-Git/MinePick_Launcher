@@ -30,16 +30,12 @@ Modrinth 與 CurseForge 資源、Fabric/Forge/NeoForge/Quilt 載入器、隔離�
     <td align="center"><sub>資源</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_zh.png" width="720" alt="工具 › 連線"/></td>
+    <td><img src="docs/screenshots/link_zh.png" width="480" alt="工具 › 連線"/></td>
+    <td><img src="docs/screenshots/diagnosis_zh.png" width="480" alt="崩潰診斷對話方塊"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>工具 › 連線</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_zh.png" width="720" alt="崩潰診斷對話方塊"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>崩潰診斷對話方塊</sub></td>
+    <td align="center"><sub>工具 › 連線</sub></td>
+    <td align="center"><sub>崩潰診斷對話方塊</sub></td>
   </tr>
 </table>
 

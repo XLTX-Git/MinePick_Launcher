@@ -30,16 +30,12 @@ single portable EXE.
     <td align="center"><sub>Resources</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_en.png" width="720" alt="Tools › Multiplayer"/></td>
+    <td><img src="docs/screenshots/link_en.png" width="480" alt="Tools › Multiplayer"/></td>
+    <td><img src="docs/screenshots/diagnosis_en.png" width="480" alt="Crash diagnosis dialog"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Tools › Multiplayer</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_en.png" width="720" alt="Crash diagnosis dialog"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>The crash diagnosis dialog</sub></td>
+    <td align="center"><sub>Tools › Multiplayer</sub></td>
+    <td align="center"><sub>The crash diagnosis dialog</sub></td>
   </tr>
 </table>
 

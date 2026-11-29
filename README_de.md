@@ -30,16 +30,12 @@ einzelne portable EXE.
     <td align="center"><sub>Ressourcen</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_en.png" width="720" alt="Werkzeuge › Multiplayer"/></td>
+    <td><img src="docs/screenshots/link_en.png" width="480" alt="Werkzeuge › Multiplayer"/></td>
+    <td><img src="docs/screenshots/diagnosis_en.png" width="480" alt="Absturzdiagnose-Dialog"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Werkzeuge › Multiplayer</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_en.png" width="720" alt="Absturzdiagnose-Dialog"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>Der Absturzdiagnose-Dialog</sub></td>
+    <td align="center"><sub>Werkzeuge › Multiplayer</sub></td>
+    <td align="center"><sub>Der Absturzdiagnose-Dialog</sub></td>
   </tr>
 </table>
 

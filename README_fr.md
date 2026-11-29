@@ -30,16 +30,12 @@ dans un seul EXE portable.
     <td align="center"><sub>Ressources</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_en.png" width="720" alt="Outils › Multijoueur"/></td>
+    <td><img src="docs/screenshots/link_en.png" width="480" alt="Outils › Multijoueur"/></td>
+    <td><img src="docs/screenshots/diagnosis_en.png" width="480" alt="Fenêtre de diagnostic de plantage"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Outils › Multijoueur</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_en.png" width="720" alt="Fenêtre de diagnostic de plantage"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>La fenêtre de diagnostic de plantage</sub></td>
+    <td align="center"><sub>Outils › Multijoueur</sub></td>
+    <td align="center"><sub>La fenêtre de diagnostic de plantage</sub></td>
   </tr>
 </table>
 

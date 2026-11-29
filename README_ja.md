@@ -30,16 +30,12 @@ Python + PySide6 で作られたポータブルな Minecraft ランチャー：M
     <td align="center"><sub>リソース</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_en.png" width="720" alt="ツール › マルチプレイ"/></td>
+    <td><img src="docs/screenshots/link_en.png" width="480" alt="ツール › マルチプレイ"/></td>
+    <td><img src="docs/screenshots/diagnosis_en.png" width="480" alt="クラッシュ診断ダイアログ"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>ツール › マルチプレイ</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_en.png" width="720" alt="クラッシュ診断ダイアログ"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>クラッシュ診断ダイアログ</sub></td>
+    <td align="center"><sub>ツール › マルチプレイ</sub></td>
+    <td align="center"><sub>クラッシュ診断ダイアログ</sub></td>
   </tr>
 </table>
 

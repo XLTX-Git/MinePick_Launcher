@@ -29,16 +29,12 @@ Fabric/Forge/NeoForge/Quilt 加载器、实例隔离管理 —— 打包为免�
     <td align="center"><sub>资源</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_zh.png" width="720" alt="工具 › 联机"/></td>
+    <td><img src="docs/screenshots/link_zh.png" width="480" alt="工具 › 联机"/></td>
+    <td><img src="docs/screenshots/diagnosis_zh.png" width="480" alt="崩溃诊断对话框"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>工具 › 联机</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_zh.png" width="720" alt="崩溃诊断对话框"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>崩溃诊断对话框</sub></td>
+    <td align="center"><sub>工具 › 联机</sub></td>
+    <td align="center"><sub>崩溃诊断对话框</sub></td>
   </tr>
 </table>
 

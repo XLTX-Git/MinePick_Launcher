@@ -30,16 +30,12 @@ recursos de Modrinth y CurseForge, cargadores Fabric/Forge/NeoForge/Quilt, insta
     <td align="center"><sub>Recursos</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/link_en.png" width="720" alt="Herramientas › Multijugador"/></td>
+    <td><img src="docs/screenshots/link_en.png" width="480" alt="Herramientas › Multijugador"/></td>
+    <td><img src="docs/screenshots/diagnosis_en.png" width="480" alt="Cuadro de diálogo de diagnóstico de fallos"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Herramientas › Multijugador</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/diagnosis_en.png" width="720" alt="Cuadro de diálogo de diagnóstico de fallos"/></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><sub>El cuadro de diálogo de diagnóstico de fallos</sub></td>
+    <td align="center"><sub>Herramientas › Multijugador</sub></td>
+    <td align="center"><sub>El cuadro de diálogo de diagnóstico de fallos</sub></td>
   </tr>
 </table>
 
