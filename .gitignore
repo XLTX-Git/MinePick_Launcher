@@ -3,7 +3,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-.devdata/
 tests/.work/
 logs/
 build/
@@ -26,11 +25,11 @@ _preview/
 # Screenshot demo game directory (relative %APPDATA%\.minecraft): keeps published pictures free of
 # build-machine paths and user names while reading like the official launcher's folder
 /%APPDATA%/
-_selfcheck/
 
 
-# 回归工具的日志产物（tmp/ 下的文档仍会提交）
-tmp/regression_logs/
+# 工具运行产物：渲染输出、门槛日志、一次性实验。全部可重新生成，不进仓库
+# （历史上这里只忽略 tmp/regression_logs/，其余渲染目录一直以未跟踪状态挂在 git status 里）
+tmp/
 
 
 # 渲染/预览临时目录
