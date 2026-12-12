@@ -61,22 +61,6 @@ token 注册表，能抓住以奇怪格式打印的 token；UUID、玩家名、�
 **做完** 弹窗里加一条紧凑的环境信息；等 CR-1 和本条落地后，重拍 `diagnosis_zh.png` / `diagnosis_en.png`
 （这两张现在还带着标识）。
 
-## DEF-1 - `guess_version_type()` 不认新快照命名
-
-兜底正则是 `^\d{2}w\d{2}`，所以当版本 JSON 没有 `type`、manifest 里也没有记录时，`26.4-snapshot-10` 和
-`26.4-pre-2` 会被当成正式版。后果：标签错、图标用了正式版那块。修法：补一条正则加一个测试。
-
-## DEF-2 - 发布说明里有一条未核实的已知问题
-
-`docs/release_notes_v0.5.0.md` 写着「下载或更新还在进行时关闭启动器，可能导致崩溃」。这句是从旧 README
-搬过来的；现在 `MainWindow.closeEvent` 会先问 `_confirm_quit_while_downloading`，`tests/test_input_experience.py`
-也覆盖了它。要么核实这个崩溃仍然存在，要么删掉这句话——发布说明不能警告一个已经不存在的问题。
-
-## DOC-1 - 两个数字过期了
-
-`AGENTS.md` 写「~2 180 tests」（实际约 2 215）；`CONTRIBUTING.md` / `CONTRIBUTING_zh.md` 写全量测试
-「~20 minutes」（实测约 24 分钟）。
-
 ## DOC-2 - `status.md` 需要在发版时刷新
 
 它按设计就是带日期的快照，里面的提交数和 CI 数字会很快过期。在发版提交里更新它，不要再建第二份状态文档。
@@ -148,3 +132,6 @@ tab 标签要有九种语言；页面记住上次打开的 tab，从别处跳转
 `gui/i18n.py`、`gui/i18n_langs.py`，以及设置页相关测试。这个页面不在已发布截图里，所以没有 README 图片依赖它。
 
 **与 UI-1 的关系** 如果那边选 A，Java 清单就变成「游戏」tab 里的一段，而不是独立页面；不要做两遍。
+
+**2026-12-13 进展** 四个 tab 已完成（外观 / 游戏 / 下载 / 高级）：标签九种语言、复用工具页的 QSS、
+记住上次打开、支持 `open_tab(key)` 跳转。剩下的第一步（栅格）尚未做。

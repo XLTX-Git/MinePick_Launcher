@@ -72,24 +72,6 @@ text file.
 **Done** a compact environment strip in the dialog, and `diagnosis_zh.png` / `diagnosis_en.png`
 re-rendered after CR-1 and this item land (both show the identifier today).
 
-## DEF-1 - `guess_version_type()` misses the new snapshot names
-
-The fallback regex is `^\d{2}w\d{2}`, so `26.4-snapshot-10` and `26.4-pre-2` are treated as releases
-when a version JSON carries no `type` and no manifest entry exists. Effect: a wrong label and the
-release block icon. Fix: a second pattern plus a test.
-
-## DEF-2 - An unverified known issue sits in the release notes
-
-`docs/release_notes_v0.5.0.md` states that closing the launcher during a download can crash it. That
-sentence was carried over from an older README; `MainWindow.closeEvent` now asks
-`_confirm_quit_while_downloading` and `tests/test_input_experience.py` covers it. Either confirm the
-crash still happens or remove the line - a release note must not warn about a bug that is gone.
-
-## DOC-1 - Two numbers are stale
-
-`AGENTS.md` says "~2 180 tests" (the suite is about 2 215) and `CONTRIBUTING.md` / `CONTRIBUTING_zh.md`
-say "~20 minutes" for a full run (measured: about 24).
-
 ## DOC-2 - `status.md` needs a refresh at release time
 
 It is a dated snapshot by design; the commit count and the CI/run numbers in it expire quickly. Update
@@ -180,3 +162,7 @@ screenshots, so no README picture depends on it.
 
 **Interaction with UI-1** if option A is chosen there, the Java inventory becomes a section inside the
 Game tab rather than a page of its own; do not build that section twice.
+
+**Progress 2026-12-13** the four tabs exist (Appearance / Game / Downloads / Advanced): labels in
+nine languages, the tools page QSS reused, the last tab remembered, `open_tab(key)` for jumps.
+The first step - the grid - is still open.

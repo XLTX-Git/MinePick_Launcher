@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSlider,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -496,11 +497,12 @@ class SettingsPage(QWidget):
         self.font_combo.setToolTip(tr("settings.font"))
         self._fill_font_combo(self._placeholder_font_families())
 
-        form = QFormLayout()
-        style_form(form)
-        # PCL's settings row: a 32px field plus this 6px gap is the 38px row pitch. The label
-        # column is fixed in _apply_form_metrics() so every field starts on the same vertical line.
-        form.setVerticalSpacing(ROW_SPACING)
+        # Four grouped forms, one per settings tab. Every form keeps the same label column and row
+        # pitch (see _apply_form_metrics), so the pages read as one column that is simply split up.
+        appearance_form = self._new_form()
+        game_form = self._new_form()
+        downloads_form = self._new_form()
+        advanced_form = self._new_form()
         # WCAG 4.1.2: a control added straight to a row *is* the row's field, so QFormLayout hands it the
         # label text as its accessible name. Wrapping a control in a layout instead (the accent row)
         # breaks that association - the form sees a layout, not a field - which left the accent field
@@ -522,21 +524,21 @@ class SettingsPage(QWidget):
         java_stack.setSpacing(4)
         java_stack.addLayout(java_row)
         java_stack.addWidget(_hint_label(java_hint))
-        form.addRow(tr("settings.game_dir"), self.folder_box)
+        game_form.addRow(tr("settings.game_dir"), self.folder_box)
         # 版本隔离 sits with the game folder, not after the accessibility group: both answer "where do
         # an instance's files go", and under 无障碍 it read as one of that group's options.
-        form.addRow(self.isolation_row)
-        form.addRow(java_label, java_box)
-        form.addRow(tr("settings.memory") + tr("unit.gb.label"), self.memory_box)
-        form.addRow("", _field_with_hint(self.memory_auto_check, memory_auto_hint))
-        form.addRow(tr("settings.concurrency"), self.concurrency_spin)
-        form.addRow(tr("settings.download_segments"), self.download_segments_box)
+        game_form.addRow(self.isolation_row)
+        game_form.addRow(java_label, java_box)
+        game_form.addRow(tr("settings.memory") + tr("unit.gb.label"), self.memory_box)
+        game_form.addRow("", _field_with_hint(self.memory_auto_check, memory_auto_hint))
+        downloads_form.addRow(tr("settings.concurrency"), self.concurrency_spin)
+        downloads_form.addRow(tr("settings.download_segments"), self.download_segments_box)
         speed_label, speed_hint = split_label_hint(tr("settings.speed_limit"))
         # WCAG 4.1.2: the spin sits in a box (field + hint), so QFormLayout no longer hands it the
         # row label - the same reason the segments spin is named by hand.
         self.speed_limit_spin.setAccessibleName(speed_label)
-        form.addRow(speed_label, _field_with_hint(self.speed_limit_spin, speed_hint))
-        form.addRow(tr("settings.source.meta"), self.source_meta_combo)
+        downloads_form.addRow(speed_label, _field_with_hint(self.speed_limit_spin, speed_hint))
+        downloads_form.addRow(tr("settings.source.meta"), self.source_meta_combo)
         # The hint belongs under the second dropdown, not in a row of its own: a separate row paid
         # the form's whole row spacing for one line of 12px text, which is what made the block
         # between the source dropdowns and 网络代理 look so tall.
@@ -546,16 +548,16 @@ class SettingsPage(QWidget):
         assets_stack.setSpacing(4)
         assets_stack.addWidget(self.source_assets_combo)
         assets_stack.addWidget(self.source_hint)
-        form.addRow(tr("settings.source.assets"), assets_box)
+        downloads_form.addRow(tr("settings.source.assets"), assets_box)
         proxy_label, proxy_hint = split_label_hint(tr("settings.proxy"))
         # Same as above: the hint box takes the row label out of QFormLayout's reach.
         self.proxy_edit.setAccessibleName(proxy_label)
-        form.addRow(proxy_label, _field_with_hint(self.proxy_edit, proxy_hint))
-        form.addRow(tr("settings.cf_key"), self.cf_key_edit)
-        form.addRow("", self.cf_key_status)
-        form.addRow("", self.online_identity_box)
-        form.addRow(tr("settings.window_mode"), self.window_mode_combo)
-        form.addRow(tr("settings.theme"), self.theme_combo)
+        downloads_form.addRow(proxy_label, _field_with_hint(self.proxy_edit, proxy_hint))
+        downloads_form.addRow(tr("settings.cf_key"), self.cf_key_edit)
+        downloads_form.addRow("", self.cf_key_status)
+        advanced_form.addRow("", self.online_identity_box)
+        appearance_form.addRow(tr("settings.window_mode"), self.window_mode_combo)
+        appearance_form.addRow(tr("settings.theme"), self.theme_combo)
         # One row per colour, both the same shape: field, current-colour swatch, picker, reset.
         # The system colour dialog owns the presets; adding a second grid here duplicated it and
         # made the two rows different lengths.
@@ -568,20 +570,20 @@ class SettingsPage(QWidget):
         accent_row.addWidget(self.accent_swatch)
         accent_row.addWidget(self.accent_default_button)
         accent_row.addWidget(self.accent_pick_button)
-        form.addRow(tr("settings.accent"), accent_row)
+        appearance_form.addRow(tr("settings.accent"), accent_row)
         title_bar_row = QHBoxLayout()
         title_bar_row.setSpacing(ROW_SPACING)
         title_bar_row.addWidget(self.title_bar_edit, 1)
         title_bar_row.addWidget(self.title_bar_swatch)
         title_bar_row.addWidget(self.title_bar_default_button)
         title_bar_row.addWidget(self.title_bar_pick_button)
-        form.addRow(tr("settings.title_bar"), title_bar_row)
-        form.addRow(tr("settings.radius"), self.radius_combo)
-        form.addRow(tr("settings.font"), self.font_combo)
-        form.addRow(tr("settings.game_language"), self.language_combo)
-        form.addRow(tr("settings.ui_language"), self.ui_language_combo)
-        form.addRow(tr("settings.after_launch"), self.after_launch_combo)
-        self._apply_form_metrics(form)
+        appearance_form.addRow(tr("settings.title_bar"), title_bar_row)
+        appearance_form.addRow(tr("settings.radius"), self.radius_combo)
+        appearance_form.addRow(tr("settings.font"), self.font_combo)
+        game_form.addRow(tr("settings.game_language"), self.language_combo)
+        appearance_form.addRow(tr("settings.ui_language"), self.ui_language_combo)
+        game_form.addRow(tr("settings.after_launch"), self.after_launch_combo)
+        # Metrics run below, after the trailing rows (checks / encryption / buttons) are added.
 
         encrypt_row = QHBoxLayout()
         encrypt_row.setContentsMargins(0, 0, 0, 0)
@@ -600,34 +602,41 @@ class SettingsPage(QWidget):
         buttons_row.addWidget(self.clear_icon_cache_button)
         buttons_row.addStretch(1)
 
-        inner = QWidget()
-        inner.setObjectName("settingsCard")
-        layout = QVBoxLayout(inner)
-        # The card's 16px inner padding and 12px block gap are layout values, not sheet values.
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
-        layout.addLayout(form)
-        layout.addWidget(self.demo_check)
-        layout.addWidget(self.trim_memory_check)
-        layout.addWidget(self.analysis_check)
-        layout.addWidget(self.accessibility_box)
-        layout.addWidget(encrypt_box)
-        layout.addLayout(buttons_row)
-        layout.addStretch(1)
+        # The remaining rows: launcher behaviour and housekeeping belong to the advanced tab, the
+        # accessibility preferences sit with the other appearance controls.
+        advanced_form.addRow("", self.demo_check)
+        advanced_form.addRow("", self.trim_memory_check)
+        advanced_form.addRow("", self.analysis_check)
+        advanced_form.addRow("", encrypt_box)
+        advanced_form.addRow("", buttons_row)
+        for form in (appearance_form, game_form, downloads_form, advanced_form):
+            self._apply_form_metrics(form)
 
-        # Wrap the form in a scroll area so the main window can stay compact
-        scroll = QScrollArea()
-        scroll.setAccessibleName(tr("nav.settings"))  # WCAG 4.1.2
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(inner)
-        # Kept for the folder rows' tab order: they are created after every other control, so Qt's
-        # default chain would park them behind the page's last button (see _reload_folders).
-        self.page_scroll = scroll
+        # Four tabs, reusing the QTabWidget the tools page already styles: the strip costs a handful
+        # of QSS lines instead of a new component, and the tab bar is the one place in the window
+        # where a category list is already established.
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("settingsTabs")
+        self.tabs.setAccessibleName(tr("nav.settings"))
+        self.tabs.setDocumentMode(False)
+        self._tab_pages = {
+            "appearance": self._tab_page(appearance_form, self.accessibility_box),
+            "game": self._tab_page(game_form),
+            "downloads": self._tab_page(downloads_form),
+            "advanced": self._tab_page(advanced_form),
+        }
+        for key, page in self._tab_pages.items():
+            self.tabs.addTab(page, tr(f"settings.tab.{key}"))
+        # The folder rows live on the game tab and are created after every other control, so the tab
+        # order anchor stays that tab's scroll area (see _reload_folders).
+        self.page_scroll = self._tab_pages["game"]
+        self.tabs.currentChanged.connect(self._remember_tab)
+        self._restore_tab()
+
         outer = QVBoxLayout(self)
         style_page_layout(outer)
         add_page_top_inset(outer)
-        outer.addWidget(scroll)
+        outer.addWidget(self.tabs)
 
         self.browse_java.clicked.connect(self._browse_java)
         self.encrypt_button.clicked.connect(self._change_password)
@@ -638,6 +647,51 @@ class SettingsPage(QWidget):
         self.load()
         self._connect_autosave()
         self._start_font_fill()
+
+    def _new_form(self) -> QFormLayout:
+        """One tab's form: the shared metrics from ``style_form`` plus the 38px row pitch."""
+        form = QFormLayout()
+        style_form(form)
+        form.setVerticalSpacing(ROW_SPACING)
+        return form
+
+    def _tab_page(self, form: QFormLayout, *extras: QWidget) -> QScrollArea:
+        """A scrollable card holding one form and any widgets that belong under it."""
+        inner = QWidget()
+        inner.setObjectName("settingsCard")
+        layout = QVBoxLayout(inner)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+        layout.addLayout(form)
+        for widget in extras:
+            layout.addWidget(widget)
+        layout.addStretch(1)
+
+        scroll = QScrollArea()
+        scroll.setAccessibleName(tr("nav.settings"))  # WCAG 4.1.2
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(inner)
+        return scroll
+
+    def _remember_tab(self, index: int) -> None:
+        if 0 <= index < len(self._tab_pages):
+            from gui import view_state
+
+            view_state.remember_index("settings-tab", index)
+
+    def _restore_tab(self) -> None:
+        from gui import view_state
+
+        index = view_state.load_index("settings-tab", 0)
+        if 0 <= index < self.tabs.count():
+            self.tabs.setCurrentIndex(index)
+
+    def open_tab(self, key: str) -> None:
+        """Show one tab by key (``appearance`` / ``game`` / ``downloads`` / ``advanced``)."""
+        page = self._tab_pages.get(key)
+        if page is not None:
+            self.tabs.setCurrentWidget(page)
 
     def _reserve_memory_value_width(self) -> None:
         """Give the memory read-out the width of its widest value, so the row never re-flows.

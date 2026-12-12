@@ -1787,6 +1787,16 @@ QWidget#toolsPage QTabBar::tab {
     font-size: 13px;
 }
 
+QWidget#settingsPage QTabWidget::pane {
+    background: transparent;
+    border: none;
+    border-top: 1px solid __BORDER_TABLE__;
+}
+QWidget#settingsPage QTabBar::tab {
+    padding: 4px 16px;
+    font-size: 13px;
+}
+
 QFrame#toolsBanner, QFrame#toolsInfoPanel {
     background: __ACCENT_TINT__;
     border: 1px solid __ACCENT_SOFT__;

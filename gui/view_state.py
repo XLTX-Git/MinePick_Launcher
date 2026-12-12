@@ -60,3 +60,17 @@ def apply_current_sort(view, model) -> None:
     section = header.sortIndicatorSection()
     if section >= 0 and header.isSortIndicatorShown():
         model.sort(section, header.sortIndicatorOrder())
+
+def remember_index(key: str, index: int) -> None:
+    """Store a small integer choice (which settings tab was open) for the next run."""
+    _settings().setValue(f"view/{key}", int(index))
+
+
+def load_index(key: str, default: int = 0) -> int:
+    """The stored index, or ``default`` when nothing valid was saved."""
+    value = _settings().value(f"view/{key}")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+

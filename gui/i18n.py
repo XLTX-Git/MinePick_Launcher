@@ -312,6 +312,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "nav.mods": "资源",
         "nav.tools": "工具",
         "nav.settings": "设置",
+    "settings.tab.appearance": "外观",
+    "settings.tab.game": "游戏",
+    "settings.tab.downloads": "下载",
+    "settings.tab.advanced": "高级",
         # Tools › multiplayer (Terracotta). Concise on purpose: the panel is dense and the six
         # states were reviewed at 1000px in every supported language.
         "tools.banner": "联机质量取决于双方网络，连不上可以试试换一边当房主",
@@ -1732,6 +1736,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "nav.mods": "Resources",
         "nav.tools": "Tools",
         "nav.settings": "Settings",
+    "settings.tab.appearance": "Appearance",
+    "settings.tab.game": "Game",
+    "settings.tab.downloads": "Downloads",
+    "settings.tab.advanced": "Advanced",
         # Tools › multiplayer (Terracotta).
         "tools.banner": (
             "Connection quality depends on both sides' networks. If you cannot connect, try hosting "
