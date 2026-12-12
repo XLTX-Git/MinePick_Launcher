@@ -23,9 +23,9 @@ order and a phase that produced a hit which says ``stop`` ends the walk.
 
 Within a phase the candidates are ranked by (confidence, rule order); findings
 that share a cause are merged into one entry with the union of their evidence.
-A diagnosis is **always** produced: ``MPL-Crash-0000`` when nothing matched and
-``MPL-Crash-0001`` when there was nothing analysable — the dialog never opens
-empty and never has to invent wording of its own.
+A diagnosis is **always** produced: the id is ``unknown`` when nothing matched
+and when there was nothing analysable (``Diagnosis.analysable`` tells the two
+apart) — the dialog never opens empty and never has to invent wording of its own.
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ import logging
 from dataclasses import dataclass, replace
 
 from launcher.diagnostics.causes import cause_key
-from launcher.diagnostics.codes import NOTHING_TO_ANALYSE_CODE, UNKNOWN_CODE
 from launcher.diagnostics.context import DiagnosisContext
 from launcher.diagnostics.facts import EnvironmentFacts, collect_facts
 from launcher.diagnostics.logset import (
@@ -44,6 +43,7 @@ from launcher.diagnostics.logset import (
 )
 from launcher.diagnostics.modindex import CrashModIndex
 from launcher.diagnostics.prepare import PreparedLog, prepare_logs
+from launcher.diagnostics.rule_ids import UNKNOWN_ID
 from launcher.diagnostics.rules import (
     Rule,
     RulesError,
@@ -117,20 +117,20 @@ class ResolvedAction:
 class Finding:
     """One possible cause, ready for the report (keys + arguments only)."""
 
-    code: str
+    id: str
     phase: str
     confidence: str
     cause: str
     advice: tuple[AdviceItem, ...]
     evidence: tuple[Evidence, ...]
-    codes: tuple[str, ...]  # every merged rule code (first one is `code`)
+    ids: tuple[str, ...]  # every merged rule id (the first one is `id`)
     order: int  # best rule order inside the phase, for stable sorting
     fallback: bool = False
     actions: tuple[ResolvedAction, ...] = ()
 
     @property
     def rules_merged(self) -> bool:
-        return len(self.codes) > 1
+        return len(self.ids) > 1
 
     @property
     def certainty(self) -> str:
@@ -142,7 +142,7 @@ class Finding:
 class Diagnosis:
     """The result of one diagnosis request."""
 
-    code: str
+    id: str
     phase: str
     confidence: str
     findings: tuple[Finding, ...]
@@ -263,12 +263,12 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
     findings: list[Finding] = []
     for cause, group in groups.items():
         best = min(group, key=_sort_key)
-        codes: dict[str, None] = {}
+        ids: dict[str, None] = {}
         evidence: list[Evidence] = []
         seen_evidence: set[tuple[str, str]] = set()
         seen_locations: set[tuple[str, int | str]] = set()
         for hit in sorted(group, key=_sort_key):
-            codes.setdefault(hit.rule.code, None)
+            ids.setdefault(hit.rule.id, None)
             for item in _evidence_of(hit):
                 key = (item.log_name, item.line)
                 if key in seen_evidence:
@@ -291,13 +291,13 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
             advice.append((key, resolved))
         findings.append(
             Finding(
-                code=best.rule.code,
+                id=best.rule.id,
                 phase=best.rule.phase,
                 confidence=best.rule.confidence,
                 cause=cause_key(cause),
                 advice=tuple(advice),
                 evidence=tuple(evidence),
-                codes=tuple(codes),
+                ids=tuple(ids),
                 order=best.rule.order,
                 actions=_resolve_actions(best.rule, facts),
             )
@@ -315,24 +315,24 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
 def _fallback(*, analysable: bool) -> Finding:
     if analysable:
         return Finding(
-            code=UNKNOWN_CODE,
+            id=UNKNOWN_ID,
             phase="fatal",
             confidence="low",
             cause=UNKNOWN_CAUSE_KEY,
             advice=((UNKNOWN_ADVICE_KEY, ()),),
             evidence=(),
-            codes=(UNKNOWN_CODE,),
+            ids=(UNKNOWN_ID,),
             order=-1,
             fallback=True,
         )
     return Finding(
-        code=NOTHING_TO_ANALYSE_CODE,
+        id=UNKNOWN_ID,
         phase="fatal",
         confidence="low",
         cause=NOTHING_CAUSE_KEY,
         advice=((NOTHING_ADVICE_KEY, ()),),
         evidence=(),
-        codes=(NOTHING_TO_ANALYSE_CODE,),
+        ids=(UNKNOWN_ID,),
         order=-1,
         fallback=True,
     )
@@ -350,13 +350,13 @@ def _log_findings(findings: tuple[Finding, ...], logs: list[PreparedLog]) -> Non
             f"{item.log_kind}/{item.log_name}: {item.line[:160]}" for item in finding.evidence
         )
         _LOGGER.info(
-            "diagnosis candidate %d: code=%s phase=%s confidence=%s cause=%s codes=%s evidence=%s",
+            "diagnosis candidate %d: id=%s phase=%s confidence=%s cause=%s ids=%s evidence=%s",
             index,
-            finding.code,
+            finding.id,
             finding.phase,
             finding.confidence,
             finding.cause,
-            ",".join(finding.codes),
+            ",".join(finding.ids),
             evidence or "none",
         )
 
@@ -420,7 +420,7 @@ def diagnose(
 
     _log_findings(findings, real_logs)
     return Diagnosis(
-        code=findings[0].code,
+        id=findings[0].id,
         phase=findings[0].phase,
         confidence=findings[0].confidence,
         findings=findings,

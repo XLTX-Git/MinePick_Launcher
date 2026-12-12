@@ -113,18 +113,28 @@ def _kind_label(kind: str, translate: Translate) -> str:
     return translate(f"diagnosis.kind.{kind}")
 
 
-def render_lines(diagnosis: Diagnosis, translate: Translate | None = None) -> list[str]:
-    """The user-facing summary as a list of lines (keys + arguments only)."""
+def render_lines(
+    diagnosis: Diagnosis,
+    translate: Translate | None = None,
+    *,
+    include_title: bool = True,
+) -> list[str]:
+    """The user-facing summary as a list of lines (keys + arguments only).
+
+    ``include_title`` is off for the dialog, which draws its own heading above the body - otherwise
+    the word "diagnosis" appears twice in a row now that the body starts with the phase.
+    """
     tr = translate or default_translate
     primary = diagnosis.primary
-    lines: list[str] = [
-        tr("diagnosis.title"),
-        tr("diagnosis.code", diagnosis.code),
-        tr("diagnosis.phase", _phase_label(primary, tr)),
-        tr("diagnosis.confidence", _confidence_label(primary, tr)),
-    ]
-    if primary.rules_merged:
-        lines.append(tr("diagnosis.merged.codes", ", ".join(primary.codes)))
+    lines: list[str] = []
+    if include_title:
+        lines.append(tr("diagnosis.title"))
+    lines.extend(
+        [
+            tr("diagnosis.phase", _phase_label(primary, tr)),
+            tr("diagnosis.confidence", _confidence_label(primary, tr)),
+        ]
+    )
     lines.append("")
     lines.append(tr("diagnosis.section.cause"))
     lines.append(tr(primary.cause))
@@ -144,7 +154,7 @@ def render_lines(diagnosis: Diagnosis, translate: Translate | None = None) -> li
         lines.append(tr("diagnosis.section.candidates") + " — " + tr("diagnosis.multi.hint"))
         for finding in alternatives:
             lines.append(
-                f"· [{finding.code}] {tr(finding.cause)}"
+                f"· {tr(finding.cause)}"
                 f" — {_phase_label(finding, tr)}/{_confidence_label(finding, tr)}"
             )
 
@@ -273,5 +283,5 @@ def export_report(
         for log in selected:
             archive.writestr(_safe_entry_name(log.name, used), sanitize(_log_body(log, tr)))
     tmp.replace(dest_zip)
-    _LOGGER.info("diagnostics: exported the report of %s to %s", diagnosis.code, dest_zip)
+    _LOGGER.info("diagnostics: exported the report of %s to %s", diagnosis.primary.id, dest_zip)
     return dest_zip

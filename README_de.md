@@ -96,10 +96,9 @@ Die Screenshots zeigen die englische Oberfläche.
 - Wenn ein Start fehlschlägt oder das Spiel ungewöhnlich beendet wird, liest der Launcher das Spiel-Log,
   die Absturzberichte, eine etwaige `hs_err`-Datei und die Ausgabe des gerade überwachten Laufs, gleicht
   sie mit einer eingebauten Wissensdatenbank ab und erklärt **was wahrscheinlich passiert ist, warum und
-  was dagegen zu tun ist** — mit stabilem Fehlercode (`MPL-Launch-####` für Fehler auf Launcher-Seite,
-  `MPL-Crash-####` für Abstürze auf Spiel-Seite)
+  was dagegen zu tun ist** — in verständlicher Sprache
 - Die Erklärung erscheint in einem Dialog und kann als Bericht
-  exportiert (Zugriffstoken und Benutzerpfade werden maskiert) oder als Code plus Zusammenfassung kopiert
+  exportiert (Zugriffstoken und Benutzerpfade werden maskiert) oder als Zusammenfassung kopiert
   werden; die automatische Analyse lässt sich abschalten, und jede Diagnose wird pro Instanz
   aufgezeichnet. Die Analyse erfolgt lokal — nichts wird hochgeladen
 

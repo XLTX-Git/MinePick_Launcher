@@ -40,9 +40,8 @@ from launcher import paths
 from launcher.diagnostics import (
     ENV_FILENAME,
     MODS_FILENAME,
-    NOTHING_TO_ANALYSE_CODE,
     RULE_FILE,
-    UNKNOWN_CODE,
+    UNKNOWN_ID,
     DiagnosisContext,
     RulesError,
     decode_bytes,
@@ -78,46 +77,46 @@ def _translate(key: str, *args) -> str:
 # (sample file, destination inside the game dir, expected code)
 CRASH_DIR = "crash-reports/"
 GOLDEN_CASES = [
-    ("oom.latest.log", "logs/latest.log", "MPL-Crash-0101"),
-    ("hs_err_pid4820.log", "hs_err_pid4820.log", "MPL-Crash-0103"),
-    ("hs_err_pid3312_32bit.log", "hs_err_pid3312_32bit.log", "MPL-Crash-0102"),
-    ("mixin_failure.latest.log", "logs/latest.log", "MPL-Crash-0106"),
-    ("missing_dependency.latest.log", "logs/latest.log", "MPL-Crash-0104"),
-    ("wrong_java.latest.log", "logs/latest.log", "MPL-Crash-0107"),
-    ("duplicate_mods.latest.log", "logs/latest.log", "MPL-Crash-0105"),
-    ("gbk_launcher.log", "launcher-logs/launcher.log", "MPL-Launch-0006"),
+    ("oom.latest.log", "logs/latest.log", "out_of_memory"),
+    ("hs_err_pid4820.log", "hs_err_pid4820.log", "gpu_driver_crash"),
+    ("hs_err_pid3312_32bit.log", "hs_err_pid3312_32bit.log", "memory_32bit_limit"),
+    ("mixin_failure.latest.log", "logs/latest.log", "mixin_failure"),
+    ("missing_dependency.latest.log", "logs/latest.log", "missing_dependency"),
+    ("wrong_java.latest.log", "logs/latest.log", "java_class_version"),
+    ("duplicate_mods.latest.log", "logs/latest.log", "duplicate_mods"),
+    ("gbk_launcher.log", "launcher-logs/launcher.log", "file_access_denied"),
     (
         "forge_crash_report.txt",
         CRASH_DIR + "crash-2026-09-25_21.16.03-client.txt",
-        "MPL-Crash-0108",
+        "suspected_mod",
     ),
     (
         "vanilla_crash_report.txt",
         CRASH_DIR + "crash-2026-09-25_21.14.11-client.txt",
-        UNKNOWN_CODE,
+        UNKNOWN_ID,
     ),
     (
         "empty_report.txt",
         CRASH_DIR + "crash-2026-09-25_21.17.00-client.txt",
-        NOTHING_TO_ANALYSE_CODE,
+        UNKNOWN_ID,
     ),
 ]
 
 # Launcher-side failures arrive as the failure text of the failed launch (there is
 # no game log at all in that case).
 LAUNCH_CASES = [
-    ("JavaMissingError: no suitable Java runtime for this version", "MPL-Launch-0002"),
+    ("JavaMissingError: no suitable Java runtime for this version", "java_missing"),
     (
         "OfflineLockedError: Offline mode requires signing in with a Microsoft account",
-        "MPL-Launch-0003",
+        "offline_gate",
     ),
-    ("MetaError: meta.not_found - version JSON for 1.20.1 is missing", "MPL-Launch-0004"),
-    ("DownloadError: net.connect - download failed after 3 attempts", "MPL-Launch-0005"),
+    ("MetaError: meta.not_found - version JSON for 1.20.1 is missing", "version_json_broken"),
+    ("DownloadError: net.connect - download failed after 3 attempts", "download_failed"),
     (
         "PermissionError: [WinError 5] Access is denied: 'versions\\\\1.20.1\\\\1.20.1.jar'",
-        "MPL-Launch-0006",
+        "file_access_denied",
     ),
-    ("OSError: [Errno 28] No space left on device", "MPL-Launch-0007"),
+    ("OSError: [Errno 28] No space left on device", "disk_full"),
 ]
 
 
@@ -170,17 +169,17 @@ def test_shipped_rule_file_is_valid() -> None:
     # were added for a real report), and a hard ceiling turns every addition into a red gate. The floor
     # still catches a rule file that lost most of its entries.
     assert 25 <= len(crash_rules) <= 40, f"expected 25-40 game-side rules, found {len(crash_rules)}"
-    codes = [rule.code for rule in rules]
-    assert len(codes) == len(set(codes)), "duplicate codes in the shipped rule file"
+    codes = [rule.id for rule in rules]
+    assert len(codes) == len(set(codes)), "duplicate ids in the shipped rule file"
     assert all(rule.cause.startswith("diagnosis.") for rule in rules)
     assert all(rule.advice for rule in rules)
     assert {rule.phase for rule in rules} <= {"launcher", "fatal", "primary", "secondary"}
     assert {rule.confidence for rule in rules} == {"high", "medium", "low"}
     assert all(rule.source != "extra" for rule in rules)
-    # both prefixes are in use and no reserved code was taken
-    assert any(code.startswith("MPL-Launch-") for code in codes)
-    assert any(code.startswith("MPL-Crash-") for code in codes)
-    assert UNKNOWN_CODE not in codes and NOTHING_TO_ANALYSE_CODE not in codes
+    # both phases are represented and the reserved id was not taken
+    assert "java_missing" in codes
+    assert "out_of_memory" in codes
+    assert UNKNOWN_ID not in codes and UNKNOWN_ID not in codes
 
 
 def _mutate(ws_tmp: Path, mutate) -> Path:
@@ -191,11 +190,11 @@ def _mutate(ws_tmp: Path, mutate) -> Path:
     return path
 
 
-def test_duplicate_code_raises(ws_tmp) -> None:
+def test_duplicate_id_raises(ws_tmp) -> None:
     def mutate(data):
-        data["rules"][1]["code"] = data["rules"][0]["code"]
+        data["rules"][1]["id"] = data["rules"][0]["id"]
 
-    with pytest.raises(RulesError, match="duplicate code"):
+    with pytest.raises(RulesError, match="duplicate rule id"):
         load_rules(_mutate(ws_tmp, mutate))
 
 
@@ -238,15 +237,15 @@ def test_empty_matcher_raises(ws_tmp) -> None:
         load_rules(_mutate(ws_tmp, mutate))
 
 
-def test_wrong_prefix_and_reserved_code_raise(ws_tmp) -> None:
-    def wrong_prefix(data):
-        data["rules"][0]["code"] = "MPL-Crash-9001"  # a launcher rule with the crash prefix
+def test_invalid_and_reserved_id_raise(ws_tmp) -> None:
+    def invalid_id(data):
+        data["rules"][0]["id"] = "Not Valid"  # spaces and capitals are rejected
 
-    with pytest.raises(RulesError, match="wrong prefix"):
-        load_rules(_mutate(ws_tmp, wrong_prefix))
+    with pytest.raises(RulesError, match="invalid rule id"):
+        load_rules(_mutate(ws_tmp, invalid_id))
 
     def reserved(data):
-        data["rules"][0]["code"] = UNKNOWN_CODE
+        data["rules"][0]["id"] = UNKNOWN_ID
 
     with pytest.raises(RulesError, match="reserved"):
         load_rules(_mutate(ws_tmp, reserved))
@@ -259,7 +258,7 @@ def test_missing_rule_file_raises(ws_tmp) -> None:
 
 def test_validate_rules_rejects_a_non_object_document() -> None:
     with pytest.raises(RulesError):
-        validate_rules([{"code": "MPL-Crash-0002"}])
+        validate_rules([{"id": "unknown"}])
 
 
 # --------------------------------------------------------------------------- #
@@ -269,8 +268,8 @@ def test_validate_rules_rejects_a_non_object_document() -> None:
 def test_sample_log_yields_expected_code(ws_tmp, sample, relative, expected) -> None:
     _place(ws_tmp, sample, relative)
     diagnosis = diagnose(_context(ws_tmp))
-    assert diagnosis.code == expected, (
-        f"{sample}: got {diagnosis.code}, causes={[f.cause for f in diagnosis.findings]}"
+    assert diagnosis.id == expected, (
+        f"{sample}: got {diagnosis.id}, causes={[f.cause for f in diagnosis.findings]}"
     )
     assert diagnosis.findings, "a diagnosis always carries at least one finding"
 
@@ -278,11 +277,11 @@ def test_sample_log_yields_expected_code(ws_tmp, sample, relative, expected) -> 
 @pytest.mark.parametrize("error_text,expected", LAUNCH_CASES)
 def test_launcher_side_failure_text_yields_expected_code(ws_tmp, error_text, expected) -> None:
     diagnosis = diagnose(_context(ws_tmp, error_text=error_text))
-    assert diagnosis.code == expected, (error_text, diagnosis.code)
+    assert diagnosis.id == expected, (error_text, diagnosis.id)
 
 
 def test_heap_size_failure_is_detected_in_the_captured_output(ws_tmp) -> None:
-    """The JVM refuses to start: its stderr is the only evidence (MPL-Launch-0008)."""
+    """The JVM refuses to start: its stderr is the only evidence (jvm_option_unknown)."""
     tail = [
         "Picked up JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8",
         "Invalid maximum heap size: -Xmx99999G",
@@ -291,7 +290,7 @@ def test_heap_size_failure_is_detected_in_the_captured_output(ws_tmp) -> None:
         "Could not reserve enough space for object heap",
     ]
     diagnosis = diagnose(_context(ws_tmp, captured_output=tail))
-    assert diagnosis.code == "MPL-Launch-0008"
+    assert diagnosis.id == "heap_args_rejected"
     assert diagnosis.primary.evidence
     assert diagnosis.primary.evidence[0].log_kind == KIND_GAME
 
@@ -303,7 +302,7 @@ def test_gbk_launcher_log_is_decoded(ws_tmp) -> None:
     log_path = context.launcher_logs_dir / "launcher.log"
     log_path.write_bytes(f"OSError: [WinError 32] {message}\n".encode("gb18030"))
     diagnosis = diagnose(context)
-    assert diagnosis.code == "MPL-Launch-0006"
+    assert diagnosis.id == "file_access_denied"
     assert diagnosis.primary.evidence[0].line.endswith(message)
 
 
@@ -316,12 +315,12 @@ def test_freshness_gate_ignores_an_old_log(ws_tmp) -> None:
     os.utime(path, (old, old))
 
     stale = diagnose(_context(ws_tmp, launch_started_at=time.time() - 60))
-    assert stale.code == NOTHING_TO_ANALYSE_CODE
+    assert stale.id == UNKNOWN_ID
     assert not stale.analysable
 
     # The same file written after the launch start is picked up
     fresh = diagnose(_context(ws_tmp, launch_started_at=old - 1))
-    assert fresh.code == "MPL-Crash-0101"
+    assert fresh.id == "out_of_memory"
 
 
 def test_crash_report_mtime_gate_and_newest_first(ws_tmp) -> None:
@@ -359,7 +358,7 @@ def test_huge_log_is_windowed_and_de_duplicated(ws_tmp) -> None:
     assert latest.lines[0] == lines[0]
     assert latest.lines[-1] == lines[-1]
     assert not any("line 4000" in line for line in latest.lines), "the middle was kept"
-    assert diagnose(_context(ws_tmp)).code == "MPL-Crash-0101"
+    assert diagnose(_context(ws_tmp)).id == "out_of_memory"
 
 
 def test_debug_log_window_is_head_only(ws_tmp) -> None:
@@ -385,7 +384,7 @@ def test_monster_line_is_clipped_and_matching_input_is_bounded(ws_tmp) -> None:
     latest = next(log for log in logs if log.kind == KIND_GAME)
     assert max(len(line) for line in latest.lines) <= MAX_LINE_CHARS
     assert len(latest.match_text) <= len(bound_text("X" * 1_000_000))
-    assert diagnose(_context(ws_tmp)).code == "MPL-Crash-0101"
+    assert diagnose(_context(ws_tmp)).id == "out_of_memory"
 
 
 def test_extra_files_are_not_matched(ws_tmp) -> None:
@@ -394,7 +393,7 @@ def test_extra_files_are_not_matched(ws_tmp) -> None:
     extra.parent.mkdir(parents=True, exist_ok=True)
     extra.write_text("java.lang.OutOfMemoryError: Java heap space", encoding="utf-8")
     diagnosis = diagnose(_context(ws_tmp))
-    assert diagnosis.code == NOTHING_TO_ANALYSE_CODE
+    assert diagnosis.id == UNKNOWN_ID
     assert any(log.kind == KIND_EXTRA for log in diagnosis.logs)
 
 
@@ -404,7 +403,7 @@ def test_launcher_log_is_found_under_the_launcher_directory(ws_tmp) -> None:
         "OfflineLockedError: Offline mode requires ...", encoding="utf-8"
     )
     diagnosis = diagnose(context)
-    assert diagnosis.code == "MPL-Launch-0003"
+    assert diagnosis.id == "offline_gate"
     assert diagnosis.primary.evidence[0].log_kind == KIND_LAUNCHER
     assert diagnosis.primary.evidence[0].log_name == "launcher.log"
 
@@ -421,7 +420,7 @@ def test_captured_output_is_de_duplicated_against_game_logs(ws_tmp) -> None:
     _place(ws_tmp, "oom.latest.log", "logs/latest.log")
     tail = (SAMPLES / "oom.latest.log").read_text(encoding="utf-8").splitlines()
     diagnosis = diagnose(_context(ws_tmp, captured_output=tail))
-    assert diagnosis.code == "MPL-Crash-0101"
+    assert diagnosis.id == "out_of_memory"
     names = {item.log_name for item in diagnosis.primary.evidence}
     assert names  # evidence is present and labelled with its source
 
@@ -431,7 +430,7 @@ def test_captured_output_is_de_duplicated_against_game_logs(ws_tmp) -> None:
 # --------------------------------------------------------------------------- #
 def test_nothing_analysable_is_0001(ws_tmp) -> None:
     diagnosis = diagnose(_context(ws_tmp))
-    assert diagnosis.code == NOTHING_TO_ANALYSE_CODE
+    assert diagnosis.id == UNKNOWN_ID
     assert not diagnosis.analysable
     assert diagnosis.primary.fallback
     assert diagnosis.primary.cause == "diagnosis.nothing.cause"
@@ -440,7 +439,7 @@ def test_nothing_analysable_is_0001(ws_tmp) -> None:
 def test_nothing_matched_is_0000(ws_tmp) -> None:
     _place(ws_tmp, "vanilla_crash_report.txt", "crash-reports/crash-2026-09-25_21.14.11-client.txt")
     diagnosis = diagnose(_context(ws_tmp))
-    assert diagnosis.code == UNKNOWN_CODE
+    assert diagnosis.id == UNKNOWN_ID
     assert diagnosis.analysable
     assert diagnosis.primary.cause == "diagnosis.unknown.cause"
 
@@ -452,7 +451,7 @@ def test_a_broken_rule_file_still_produces_a_diagnosis(ws_tmp, caplog) -> None:
     broken.write_text("{ not json", encoding="utf-8")
     with caplog.at_level("ERROR", logger="launcher.diagnostics.engine"):
         diagnosis = diagnose(_context(ws_tmp, rules_path=broken))
-    assert diagnosis.code == UNKNOWN_CODE
+    assert diagnosis.id == UNKNOWN_ID
     assert diagnosis.primary.fallback
     assert any("rule file" in record.getMessage() for record in caplog.records)
 
@@ -463,7 +462,7 @@ def test_same_cause_is_merged_and_phases_are_ordered(ws_tmp) -> None:
         ws_tmp,
         [
             {
-                "code": "MPL-Crash-0201",
+                "id": "oom_fatal",
                 "phase": "fatal",
                 "source": "game",
                 "match": {"any": ["OutOfMemoryError"]},
@@ -472,7 +471,7 @@ def test_same_cause_is_merged_and_phases_are_ordered(ws_tmp) -> None:
                 "confidence": "high",
             },
             {
-                "code": "MPL-Crash-0202",
+                "id": "oom_allocation",
                 "phase": "primary",
                 "source": "game",
                 "match": {"any": ["Failed to allocate a 1048576 byte allocation"]},
@@ -481,7 +480,7 @@ def test_same_cause_is_merged_and_phases_are_ordered(ws_tmp) -> None:
                 "confidence": "high",
             },
             {
-                "code": "MPL-Crash-0203",
+                "id": "suspected_mod_test",
                 "phase": "secondary",
                 "source": "game",
                 "match": {"any": ["Exception ticking world"]},
@@ -494,13 +493,13 @@ def test_same_cause_is_merged_and_phases_are_ordered(ws_tmp) -> None:
     diagnosis = diagnose(_context(ws_tmp, rules_path=rules_path))
     assert len(diagnosis.findings) == 2, "hits sharing a cause must merge into one finding"
     merged = diagnosis.findings[0]
-    assert merged.code == "MPL-Crash-0201"  # the fatal phase wins
-    assert merged.codes == ("MPL-Crash-0201", "MPL-Crash-0202")
+    assert merged.id == "oom_fatal"  # the fatal phase wins
+    assert merged.ids == ("oom_fatal", "oom_allocation")
     assert merged.rules_merged
     assert len(merged.evidence) >= 2, "the merged finding keeps the union of the evidence"
-    assert diagnosis.findings[1].code == "MPL-Crash-0203"
+    assert diagnosis.findings[1].id == "suspected_mod_test"
     assert diagnosis.findings[1].phase == "secondary"
-    assert diagnosis.code == "MPL-Crash-0201"
+    assert diagnosis.id == "oom_fatal"
     assert merged.advice[0] == ("diagnosis.crash.oom.advice", ("4 GB",))
 
 
@@ -510,7 +509,7 @@ def test_launcher_phase_runs_before_the_game_phases(ws_tmp) -> None:
         ws_tmp,
         [
             {
-                "code": "MPL-Crash-0211",
+                "id": "jvm_fatal_test",
                 "phase": "fatal",
                 "source": "game",
                 "match": {"any": ["OutOfMemoryError"]},
@@ -519,7 +518,7 @@ def test_launcher_phase_runs_before_the_game_phases(ws_tmp) -> None:
                 "confidence": "high",
             },
             {
-                "code": "MPL-Launch-0212",
+                "id": "jvm_launch_test",
                 "phase": "launcher",
                 "source": "launcher",
                 "match": {"any": ["JavaMissingError"]},
@@ -532,8 +531,8 @@ def test_launcher_phase_runs_before_the_game_phases(ws_tmp) -> None:
     diagnosis = diagnose(
         _context(ws_tmp, rules_path=rules_path, error_text="JavaMissingError: no suitable Java")
     )
-    assert [finding.code for finding in diagnosis.findings] == ["MPL-Launch-0212", "MPL-Crash-0211"]
-    assert diagnosis.code == "MPL-Launch-0212"
+    assert [finding.id for finding in diagnosis.findings] == ["jvm_launch_test", "jvm_fatal_test"]
+    assert diagnosis.id == "jvm_launch_test"
 
 
 def test_stop_ends_the_ladder(ws_tmp) -> None:
@@ -542,7 +541,7 @@ def test_stop_ends_the_ladder(ws_tmp) -> None:
         ws_tmp,
         [
             {
-                "code": "MPL-Crash-0221",
+                "id": "stop_first_test",
                 "phase": "fatal",
                 "source": "game",
                 "match": {"any": ["OutOfMemoryError"]},
@@ -552,7 +551,7 @@ def test_stop_ends_the_ladder(ws_tmp) -> None:
                 "stop": True,
             },
             {
-                "code": "MPL-Crash-0222",
+                "id": "stop_second_test",
                 "phase": "primary",
                 "source": "game",
                 "match": {"any": ["Exception ticking world"]},
@@ -563,7 +562,7 @@ def test_stop_ends_the_ladder(ws_tmp) -> None:
         ],
     )
     diagnosis = diagnose(_context(ws_tmp, rules_path=rules_path))
-    assert [finding.code for finding in diagnosis.findings] == ["MPL-Crash-0221"]
+    assert [finding.id for finding in diagnosis.findings] == ["stop_first_test"]
 
 
 def test_confidence_orders_candidates_inside_a_phase(ws_tmp) -> None:
@@ -572,7 +571,7 @@ def test_confidence_orders_candidates_inside_a_phase(ws_tmp) -> None:
         ws_tmp,
         [
             {
-                "code": "MPL-Crash-0231",
+                "id": "order_high_test",
                 "phase": "fatal",
                 "source": "game",
                 "match": {"any": ["OutOfMemoryError"]},
@@ -581,7 +580,7 @@ def test_confidence_orders_candidates_inside_a_phase(ws_tmp) -> None:
                 "confidence": "low",
             },
             {
-                "code": "MPL-Crash-0232",
+                "id": "order_low_test",
                 "phase": "fatal",
                 "source": "game",
                 "match": {"any": ["Exception ticking world"]},
@@ -592,7 +591,7 @@ def test_confidence_orders_candidates_inside_a_phase(ws_tmp) -> None:
         ],
     )
     diagnosis = diagnose(_context(ws_tmp, rules_path=rules_path))
-    assert [finding.code for finding in diagnosis.findings] == ["MPL-Crash-0232", "MPL-Crash-0231"]
+    assert [finding.id for finding in diagnosis.findings] == ["order_low_test", "order_high_test"]
 
 
 def test_findings_are_logged_with_evidence(ws_tmp, caplog) -> None:
@@ -600,7 +599,7 @@ def test_findings_are_logged_with_evidence(ws_tmp, caplog) -> None:
     with caplog.at_level("INFO", logger="launcher.diagnostics.engine"):
         diagnose(_context(ws_tmp))
     messages = "\n".join(record.getMessage() for record in caplog.records)
-    assert "MPL-Crash-0101" in messages
+    assert "out_of_memory" in messages
     assert "OutOfMemoryError" in messages
 
 
@@ -619,7 +618,8 @@ def test_render_lines_uses_keys_and_arguments(ws_tmp) -> None:
     i18n.set_language("zh_cn")
     try:
         chinese = "\n".join(render_lines(diagnosis, i18n.tr))
-        assert "MPL-Crash-0101" in chinese
+        # identifiers are internal now: the rendered text carries the cause, not the id
+        assert "out_of_memory" not in chinese
         assert i18n.TRANSLATIONS["zh_cn"]["diagnosis.crash.oom.cause"] in chinese
         assert "4 GB" in chinese
     finally:
@@ -659,7 +659,7 @@ def test_export_report_is_sanitized_and_complete(ws_tmp) -> None:
     (mods_dir / "sodium.jar").write_bytes(b"not a real jar")
 
     diagnosis = diagnose(_context(ws_tmp, mods_dir=mods_dir))
-    assert diagnosis.code == "MPL-Crash-0101"
+    assert diagnosis.id == "out_of_memory"
 
     dest = ws_tmp / "diag.zip"
     export_report(dest, diagnosis, translate=_translate)
@@ -744,7 +744,7 @@ def test_context_picks_up_the_resolved_instance(ws_tmp) -> None:
         mods_dir=instance_dir / "mods",
     )
     diagnosis = diagnose(DiagnosisContext(version_id="1.20.1", instance=resolved, exit_code=1))
-    assert diagnosis.code == "MPL-Crash-0101"
+    assert diagnosis.id == "out_of_memory"
     assert diagnosis.facts.memory_text == "6 GB"
     assert diagnosis.facts.isolated is True
     assert len(diagnosis.facts.mods) == 1

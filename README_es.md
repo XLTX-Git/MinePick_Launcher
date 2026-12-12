@@ -99,10 +99,9 @@ Las capturas muestran la interfaz en inglés.
 - Cuando un inicio falla o el juego termina de forma anómala, el launcher lee el registro del juego, los
   informes de fallo, cualquier archivo `hs_err` y la salida de la ejecución que acaba de supervisar, los
   compara con una base de conocimiento integrada y explica **qué ha pasado probablemente, por qué y qué
-  hacer al respecto**, con un código de error estable (`MPL-Launch-####` para fallos del launcher,
-  `MPL-Crash-####` para fallos del juego)
+  hacer al respecto** en lenguaje claro
 - La explicación aparece en un diálogo y se puede exportar como informe (los
-  tokens de acceso y las rutas del usuario se enmascaran) o copiar como código más resumen; el análisis
+  tokens de acceso y las rutas del usuario se enmascaran) o copiar como resumen; el análisis
   automático se puede desactivar, y cada diagnóstico se registra por instancia. El análisis es local:
   no se sube nada
 

@@ -37,8 +37,7 @@ from pathlib import Path
 import pytest
 
 from launcher.diagnostics import (
-    NOTHING_TO_ANALYSE_CODE,
-    UNKNOWN_CODE,
+    UNKNOWN_ID,
     CrashLogSet,
     CrashModIndex,
     DiagnosisContext,
@@ -130,7 +129,7 @@ def test_real_fabric_entrypoint_failure(ws_tmp) -> None:
     )
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0125"
+    assert diagnosis.id == "mod_init_failed"
     assert diagnosis.confidence == "high"
     assert diagnosis.primary.certainty == "certain"
     assert diagnosis.facts.suspect_id == "notebot"
@@ -149,7 +148,7 @@ def test_real_mixin_injection_failure(ws_tmp) -> None:
     )
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0106"
+    assert diagnosis.id == "mixin_failure"
     assert diagnosis.confidence == "high"
     assert diagnosis.facts.suspect_id == "carpet-tis-addition"
     assert "MixinApplyError" in _evidence_text(diagnosis)
@@ -169,7 +168,7 @@ def test_real_null_pointer_report(ws_tmp) -> None:
     )
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0132"
+    assert diagnosis.id == "null_pointer"
     assert diagnosis.primary.certainty == "info"
     assert diagnosis.facts.suspect_id == ""
     assert "NullPointerException" in _evidence_text(diagnosis)
@@ -184,7 +183,7 @@ def test_synthetic_out_of_memory(ws_tmp) -> None:
     _place(ws_tmp, "synthetic/oom.latest.log", "logs/latest.log")
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0101"
+    assert diagnosis.id == "out_of_memory"
     assert diagnosis.confidence == "high"
     assert diagnosis.primary.certainty == "certain"
     memory_action = next(a for a in diagnosis.primary.actions if a.kind == "set_memory")
@@ -196,7 +195,7 @@ def test_synthetic_32bit_memory(ws_tmp) -> None:
     _place(ws_tmp, "synthetic/low_memory_32bit.hs_err.log", "hs_err_pid3312.log")
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0102"
+    assert diagnosis.id == "memory_32bit_limit"
     assert diagnosis.confidence == "high"
     assert "insufficient memory" in _evidence_text(diagnosis)
     assert any(item.log_kind == "hs_err" for item in diagnosis.primary.evidence)
@@ -207,7 +206,7 @@ def test_synthetic_gpu_driver_violation(ws_tmp) -> None:
     _place(ws_tmp, "synthetic/gpu_driver.hs_err.log", "hs_err_pid4820.log")
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0103"
+    assert diagnosis.id == "gpu_driver_crash"
     assert diagnosis.confidence == "high"
     assert "EXCEPTION_ACCESS_VIOLATION" in _evidence_text(diagnosis)
     assert any(action.kind == "open_help" for action in diagnosis.primary.actions)
@@ -217,7 +216,7 @@ def test_synthetic_missing_dependency(ws_tmp) -> None:
     _place(ws_tmp, "synthetic/missing_dependency.latest.log", "logs/latest.log")
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0104"
+    assert diagnosis.id == "missing_dependency"
     assert "Missing or unsupported mandatory dependencies" in _evidence_text(diagnosis)
     assert any(item.line_number for item in diagnosis.primary.evidence)
     assert any(action.kind == "open_mods" for action in diagnosis.primary.actions)
@@ -227,7 +226,7 @@ def test_synthetic_resource_pack(ws_tmp) -> None:
     _place(ws_tmp, "synthetic/resource_pack.latest.log", "logs/latest.log")
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0133"
+    assert diagnosis.id == "resource_pack_failure"
     assert diagnosis.confidence == "medium"
     assert diagnosis.primary.certainty == "suspected"
     assert "resource pack" in _evidence_text(diagnosis).lower()
@@ -239,7 +238,7 @@ def test_synthetic_forge_install_incomplete(ws_tmp) -> None:
     shutil.copyfile(SYNTHETIC / "forge_incomplete.launcher.log", launcher_logs / "launcher.log")
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.code == "MPL-Crash-0129"
+    assert diagnosis.id == "forge_install_incomplete"
     assert "Forge installation is incomplete" in _evidence_text(diagnosis)
 
 
@@ -254,7 +253,7 @@ def test_multiple_forge_profiles_are_reported(ws_tmp) -> None:
 
     diagnosis = diagnose(_context(ws_tmp, game=game))
 
-    assert diagnosis.code == "MPL-Crash-0130"
+    assert diagnosis.id == "forge_duplicate_profiles"
     assert "multiple-forge-profiles:" in _evidence_text(diagnosis)
     assert diagnosis.primary.evidence[0].log_name == "versions/"
 
@@ -264,14 +263,14 @@ def test_clean_log_is_not_a_crash(ws_tmp) -> None:
     diagnosis = diagnose(_context(ws_tmp))
 
     assert diagnosis.analysable
-    assert diagnosis.code == UNKNOWN_CODE
+    assert diagnosis.id == UNKNOWN_ID
     assert diagnosis.primary.fallback
     assert not diagnosis.primary.actions
 
 
 def test_no_logs_do_not_crash(ws_tmp) -> None:
     diagnosis = diagnose(_context(ws_tmp))
-    assert diagnosis.code == NOTHING_TO_ANALYSE_CODE
+    assert diagnosis.id == UNKNOWN_ID
     assert not diagnosis.analysable
     assert diagnosis.primary.fallback
     assert diagnosis.findings
@@ -280,7 +279,7 @@ def test_no_logs_do_not_crash(ws_tmp) -> None:
     empty.mkdir(parents=True)
     (empty / "latest.log").write_text("", encoding="utf-8")
     again = diagnose(_context(ws_tmp))
-    assert again.code == NOTHING_TO_ANALYSE_CODE
+    assert again.id == UNKNOWN_ID
 
 
 def test_a_tiny_log_does_not_crash(ws_tmp) -> None:
@@ -290,7 +289,7 @@ def test_a_tiny_log_does_not_crash(ws_tmp) -> None:
 
     diagnosis = diagnose(_context(ws_tmp))
     assert diagnosis.analysable
-    assert diagnosis.code == UNKNOWN_CODE
+    assert diagnosis.id == UNKNOWN_ID
     assert diagnosis.primary.fallback
 
 
@@ -436,7 +435,7 @@ def test_bad_jar_is_a_certain_finding(ws_tmp) -> None:
 
     diagnosis = diagnose(_context(ws_tmp, game=game, mods=mods))
 
-    assert diagnosis.code == "MPL-Crash-0121"
+    assert diagnosis.id == "corrupt_jar"
     assert diagnosis.confidence == "high"
     evidence = diagnosis.primary.evidence
     assert evidence[0].log_name == "broken.jar"
@@ -466,7 +465,7 @@ def test_illegal_mod_file_name_is_a_suspected_finding(ws_tmp) -> None:
     )
     diagnosis = diagnose(_context(ws_tmp), logs=[log], mod_index=CrashModIndex.empty())
 
-    assert diagnosis.code == "MPL-Crash-0122"
+    assert diagnosis.id == "illegal_mod_name"
     assert diagnosis.primary.certainty == "suspected"
 
 
@@ -555,7 +554,7 @@ def test_a_jvm_that_refuses_our_arguments_is_named(ws_tmp):
             "Error: Could not create the Java Virtual Machine.",
         ],
     )
-    assert diagnosis.code == "MPL-Launch-0010"
+    assert diagnosis.id == "jvm_option_unknown"
     assert diagnosis.phase == "launcher"
 
 
@@ -564,13 +563,29 @@ def test_a_missing_main_class_is_named(ws_tmp):
         ws_tmp,
         ["Error: Could not find or load main class net.minecraft.client.main.Main"],
     )
-    assert diagnosis.code == "MPL-Crash-0135"
+    assert diagnosis.id == "main_class_missing"
     assert diagnosis.confidence == "medium"
 
 
 def test_unknown_captured_output_still_falls_back(ws_tmp):
     diagnosis = _diagnose_captured(ws_tmp, ["something nobody has a rule for"])
-    assert diagnosis.code == "MPL-Crash-0000"
+    assert diagnosis.id == UNKNOWN_ID
+
+
+def test_no_identifier_is_rendered_anywhere(ws_tmp) -> None:
+    """The rule ids are for maintainers: neither the dialog text nor the export may carry one."""
+    from launcher.diagnostics import render_lines
+
+    _place(ws_tmp, "synthetic/oom.latest.log", "logs/latest.log")
+    diagnosis = diagnose(_context(ws_tmp))
+    from gui import i18n
+
+    text = "\n".join(render_lines(diagnosis, i18n.tr))
+    for rule_id in ("out_of_memory", "unknown"):
+        assert rule_id not in text
+    assert "MPL-" not in text
+    assert "诊断" in text or "Diagnosis" in text
+
 
 def test_the_jvm_messages_are_matched_in_chinese_too(ws_tmp):
     """The JDK localises its own errors: a Chinese Windows prints 找不到或无法加载主类."""
@@ -581,6 +596,6 @@ def test_the_jvm_messages_are_matched_in_chinese_too(ws_tmp):
             "原因: java.lang.ClassNotFoundException: net.minecraft.client.main.Main",
         ],
     )
-    assert missing_class.code == "MPL-Crash-0135"
+    assert missing_class.id == "main_class_missing"
     vm_refused = _diagnose_captured(ws_tmp, ["错误: 无法创建Java虚拟机。"])
-    assert vm_refused.code == "MPL-Launch-0010"
+    assert vm_refused.id == "jvm_option_unknown"

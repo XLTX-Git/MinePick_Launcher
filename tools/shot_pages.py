@@ -1165,7 +1165,11 @@ def _render_dialog_shot(app, window, game_dir: Path, out_dir: Path, prefix: str)
 
     diagnosis = diagnose(
         context_for_launch(
-            version_id="1.20.1", game_dir=game_dir, exit_code=1, started=time.time() - 60
+            version_id="1.20.1",
+            game_dir=game_dir,
+            exit_code=1,
+            started=time.time() - 60,
+            memory_gb=4.0,
         )
     )
     dialog = CrashDiagnosisDialog(window, diagnosis, log_path=logs / "latest.log")

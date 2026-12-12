@@ -36,7 +36,6 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -71,7 +70,7 @@ class CrashDiagnosisDialog:
         self._diagnosis = diagnosis
         self._log_path = log_path
         self._overlay = BlurOverlay(window, severity=self._severity())
-        self._body_lines = render_lines(diagnosis, i18n.tr)
+        self._body_lines = render_lines(diagnosis, i18n.tr, include_title=False)
         self._build()
 
     # ---------- public ----------
@@ -83,10 +82,6 @@ class CrashDiagnosisDialog:
     @property
     def diagnosis(self) -> Diagnosis:
         return self._diagnosis
-
-    @property
-    def code_label(self) -> QLabel:
-        return self._code_label
 
     @property
     def body_label(self) -> QLabel:
@@ -134,15 +129,6 @@ class CrashDiagnosisDialog:
         self._title_label.setObjectName("title")
         layout.addWidget(self._title_label)
 
-        head = QHBoxLayout()
-        head.setSpacing(8)
-        self._code_label = QLabel(self._diagnosis.code)
-        self._code_label.setObjectName("overlayCode")
-        self._code_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        head.addWidget(self._code_label)
-        head.addStretch(1)
-        layout.addLayout(head)
-
         self._body_label = QLabel("\n".join(self._body_lines))
         self._body_label.setObjectName("overlayBody")
         self._body_label.setWordWrap(True)
@@ -189,14 +175,14 @@ class CrashDiagnosisDialog:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._log_path)))
 
     def _copy(self) -> None:
-        summary = self._diagnosis.code + "\n" + "\n".join(self._body_lines)
+        summary = "\n".join(self._body_lines)
         QGuiApplication.clipboard().setText(summary)
-        set_app_status(self._window, i18n.tr("diagnosis.dialog.copied", self._diagnosis.code))
+        set_app_status(self._window, i18n.tr("diagnosis.dialog.copied"))
 
     def _export(self) -> None:
         import time
 
-        suggested = f"MinePick-{self._diagnosis.code}-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+        suggested = f"MinePick-report-{time.strftime('%Y%m%d-%H%M%S')}.zip"
         target, _selected = QFileDialog.getSaveFileName(
             self._window, i18n.tr("diagnosis.dialog.export"), suggested, "*.zip"
         )
@@ -260,7 +246,6 @@ def record_diagnosis(instance_dir: Path, diagnosis: Diagnosis) -> Path | None:
     try:
         folder.mkdir(parents=True, exist_ok=True)
         payload = {
-            "code": diagnosis.code,
             "phase": diagnosis.phase,
             "confidence": diagnosis.confidence,
             "recorded_at": time.time(),

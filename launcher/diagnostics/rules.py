@@ -18,12 +18,12 @@
 """The knowledge base: load and validate ``data/rules.json``.
 
 The rules are **plain data** — adding a finding never touches code. Loading is
-strict on purpose: a typo in a code, a source or a regex must fail loudly at
+strict on purpose: a typo in an id, a source or a regex must fail loudly at
 startup/test time instead of silently disabling a rule.
 
 Validation raises :class:`RulesError` for
 
-* a duplicate code, a wrong prefix for the phase, or a reserved code (0000/0001);
+* a duplicate id, an id that is not lower_snake_case, or the reserved ``unknown``;
 * an unknown phase, source, confidence or key (anywhere in the file);
 * an uncompilable regex;
 * a rule whose matcher is empty;
@@ -44,8 +44,8 @@ from pathlib import Path
 
 from launcher import paths
 from launcher.diagnostics.causes import is_known_cause
-from launcher.diagnostics.codes import validate_code
 from launcher.diagnostics.prepare import MATCHABLE_KINDS
+from launcher.diagnostics.rule_ids import validate_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ ACTION_TYPES: dict[str, frozenset[str]] = {
 ACTION_KEYS = frozenset({"type"}) | frozenset().union(*ACTION_TYPES.values())
 
 RULE_KEYS = frozenset(
-    {"code", "phase", "source", "sources", "match", "cause", "advice", "confidence", "stop", "actions"}
+    {"id", "phase", "source", "sources", "match", "cause", "advice", "confidence", "stop", "actions"}
 )
 MATCH_KEYS = frozenset({"all", "any", "none"})
 TOP_KEYS = frozenset({"version", "rules"})
@@ -128,7 +128,7 @@ class RuleAction:
 class Rule:
     """One knowledge-base entry (immutable; `order` is the file order)."""
 
-    code: str
+    id: str
     phase: str
     sources: tuple[str, ...]
     cause: str
@@ -212,10 +212,10 @@ def _build_rule(raw: object, order: int) -> Rule:
     where = f"rule #{order + 1}"
     if not isinstance(raw, dict):
         _fail(f"{where}: expected an object")
-    code = raw.get("code")
-    if not isinstance(code, str) or not code:
-        _fail(f"{where}: missing 'code'")
-    where = f"rule {code}"
+    rule_id = raw.get("id")
+    if not isinstance(rule_id, str) or not rule_id:
+        _fail(f"{where}: missing 'id'")
+    where = f"rule {rule_id}"
 
     unknown = set(raw) - RULE_KEYS
     if unknown:
@@ -229,7 +229,7 @@ def _build_rule(raw: object, order: int) -> Rule:
     if confidence not in CONFIDENCES:
         _fail(f"{where}: unknown confidence {confidence!r} (expected one of {list(CONFIDENCES)})")
 
-    problem = validate_code(code, phase)
+    problem = validate_id(rule_id)
     if problem:
         _fail(f"{where}: {problem}")
 
@@ -264,7 +264,7 @@ def _build_rule(raw: object, order: int) -> Rule:
         _fail(f"{where}: 'stop' must be true or false")
 
     return Rule(
-        code=code,
+        id=rule_id,
         phase=phase,
         sources=sources,
         cause=cause,
@@ -347,9 +347,9 @@ def validate_rules(data: object) -> tuple[Rule, ...]:
     seen: set[str] = set()
     for order, raw in enumerate(raw_rules):
         rule = _build_rule(raw, order)
-        if rule.code in seen:
-            _fail(f"duplicate code {rule.code}")
-        seen.add(rule.code)
+        if rule.id in seen:
+            _fail(f"duplicate rule id {rule.id}")
+        seen.add(rule.id)
         rules.append(rule)
     if not rules:
         _fail("the rule file contains no rules")

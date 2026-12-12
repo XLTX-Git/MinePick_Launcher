@@ -104,11 +104,9 @@ Les captures d'écran montrent l'interface en anglais.
 - Lorsqu'un lancement échoue ou que le jeu se termine anormalement, le lanceur lit le journal du jeu, les
   rapports de plantage, un éventuel fichier `hs_err` et la sortie de l'exécution qu'il vient d'observer, les
   confronte à une base de connaissances intégrée et explique **ce qui s'est probablement passé, pourquoi et
-  que faire**, avec un code d'erreur stable (`MPL-Launch-####` pour les échecs côté lanceur,
-  `MPL-Crash-####` pour les plantages côté jeu)
+  que faire** en langage clair
 - L'explication s'affiche dans une fenêtre et peut être exportée sous
-  forme de rapport (jetons d'accès et chemins utilisateur masqués) ou copiée sous forme de code d'erreur et
-  de résumé ; l'analyse automatique peut être désactivée, et chaque diagnostic est enregistré pour
+  forme de rapport (jetons d'accès et chemins utilisateur masqués) ou copiée sous forme de résumé ; l'analyse automatique peut être désactivée, et chaque diagnostic est enregistré pour
   l'instance concernée. L'analyse est locale — rien n'est envoyé
 
 ### Ressources

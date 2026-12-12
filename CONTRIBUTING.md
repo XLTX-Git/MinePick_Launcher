@@ -167,7 +167,8 @@ These are behaviour, not preferences: a change that breaks one is a regression e
 
 Include the launcher version (from the About page), your Windows build, what you did, what happened, and
 the diagnosis export from the Diagnostics page — it redacts access tokens and user paths. Launcher-side failures
-carry an `MPL-Launch-####` code, game crashes `MPL-Crash-####`; the code alone often identifies the cause.
+carry a readable rule id in the exported report (`java_missing`, `out_of_memory`); the id is for
+maintainers and never rendered in the interface, which explains the cause in the user's language.
 
 ## Security
 

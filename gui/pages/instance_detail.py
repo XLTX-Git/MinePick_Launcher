@@ -3379,9 +3379,6 @@ class InstanceDetail(QWidget):
         self.diagnosis_loading = EmptyState(tr("instances.detail.loading"))
         card_layout.addWidget(self.diagnosis_loading)
 
-        self.diagnosis_code = QLabel("")
-        self.diagnosis_code.setObjectName("hint")
-        self.diagnosis_code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.diagnosis_time = QLabel("")
         self.diagnosis_time.setObjectName("hint")
         self.diagnosis_cause = QLabel("")
@@ -3424,7 +3421,6 @@ class InstanceDetail(QWidget):
         self.diagnosis_action_buttons: list[QPushButton] = []
 
         self._diagnosis_result_widgets = (
-            self.diagnosis_code,
             self.diagnosis_time,
             self.diagnosis_cause,
             self.diagnosis_confidence,
@@ -3516,7 +3512,6 @@ class InstanceDetail(QWidget):
         self._live_diagnosis = diagnosis
         self.diagnosis_actions.setVisible(False)
         self._clear_diagnosis_actions()
-        self.diagnosis_code.setText(diagnosis.code)
         self.diagnosis_cause.setText(tr(primary.cause))
         self.diagnosis_confidence.setText(
             tr("diagnosis.confidence", tr(f"diagnosis.certainty.{primary.certainty}"))
@@ -4246,7 +4241,7 @@ class InstanceDetail(QWidget):
     def _render_diagnosis(self, payload: _DiagnosisPayload) -> None:
         """Render one payload (the rendering half of the old synchronous refresh)."""
         record = payload.record
-        has_record = bool(record and record.get("code"))
+        has_record = bool(record and record.get("lines"))
         live = payload.live
         has_live = bool(
             live is not None and live.analysable and not live.primary.fallback
@@ -4257,14 +4252,12 @@ class InstanceDetail(QWidget):
             self._render_live_diagnosis(live)
             self.diagnosis_empty.setVisible(False)
             for widget in (
-                self.diagnosis_code,
                 self.diagnosis_cause,
                 self.diagnosis_confidence,
                 self.diagnosis_evidence,
                 self.diagnosis_actions,
             ):
                 widget.setVisible(True)
-            self.diagnosis_code.setVisible(True)
             self.diagnosis_confidence.setVisible(True)
             has_log = bool(payload.log_text)
             # A crash report / hs_err is the "raw log" a result points into, so it starts
@@ -4292,7 +4285,6 @@ class InstanceDetail(QWidget):
             self.diagnosis_copy_button.setEnabled(has_record)
             self._diagnosis_lines = []
             if has_record:
-                self.diagnosis_code.setText(str(record.get("code", "")))
                 recorded_at = record.get("recorded_at")
                 stamp = ""
                 if recorded_at:
@@ -4307,10 +4299,9 @@ class InstanceDetail(QWidget):
                     str(line) for line in record.get("lines", []) if str(line)
                 ]
                 self.diagnosis_body.setText("\n".join(self._diagnosis_lines))
-                for widget in (self.diagnosis_code, self.diagnosis_time, self.diagnosis_body):
+                for widget in (self.diagnosis_time, self.diagnosis_body):
                     widget.setVisible(True)
             else:
-                self.diagnosis_code.clear()
                 self.diagnosis_time.clear()
                 self.diagnosis_body.clear()
         self.diagnosis_reports_label.setText(
@@ -4326,7 +4317,7 @@ class InstanceDetail(QWidget):
     def copy_diagnosis(self) -> None:
         if not self._diagnosis_lines:
             return
-        summary = self.diagnosis_code.text() + "\n" + "\n".join(self._diagnosis_lines)
+        summary = "\n".join(self._diagnosis_lines)
         QGuiApplication.clipboard().setText(summary)
         set_app_status(self, tr("instances.detail.diagnosis.copied"))
 

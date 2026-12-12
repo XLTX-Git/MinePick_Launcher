@@ -94,10 +94,9 @@ single portable EXE.
 ### Crash & launch diagnosis
 - When a launch fails or the game exits abnormally, the launcher reads the game log, the crash reports,
   any `hs_err` file and the output of the run it just watched, matches them against a built-in knowledge
-  base and explains **what probably happened, why and what to do about it**, with a stable error code
-  (`MPL-Launch-####` for launcher-side failures, `MPL-Crash-####` for game-side crashes)
+  base and explains **what probably happened, why and what to do about it** in plain language
 - The explanation appears in a dialog and can be exported as a report (access
-  tokens and user paths are masked) or copied as code plus summary; the automatic analysis
+  tokens and user paths are masked) or copied as a summary; the automatic analysis
   can be switched off, and every diagnosis is recorded per instance. Analysis is local — nothing is
   uploaded
 

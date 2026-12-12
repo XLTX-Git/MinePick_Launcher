@@ -92,7 +92,8 @@ def test_failing_exit_shows_the_diagnosis(app, ws_tmp):
         assert dialog is not None
         app.processEvents()
         assert dialog.overlay.isVisible()
-        assert dialog.code_label.text().startswith("MPL-")
+        # No identifier is rendered: the body carries the cause in the user's language.
+        assert "MPL-" not in dialog.body_label.text()
         assert dialog.body_label.text()  # the localized explanation is not empty
         labels = {b.text() for b in dialog.overlay.findChildren(QPushButton)}
         assert len(labels) == 4  # dismiss / open log / export / copy
@@ -204,7 +205,7 @@ def test_record_and_load_diagnosis_roundtrip(app, ws_tmp):
 
     record = load_recorded_diagnosis(folder)
     assert record is not None
-    assert record["code"] == diagnosis.code
+    assert "code" not in record  # identifiers stay out of the recorded summary
     assert record["lines"] and record["recorded_at"]
 
     assert load_recorded_diagnosis(ws_tmp / "nothing-here") is None
@@ -212,8 +213,8 @@ def test_record_and_load_diagnosis_roundtrip(app, ws_tmp):
     assert load_recorded_diagnosis(folder) is None
 
 
-def test_diagnostics_tab_shows_the_recorded_code(app, ws_tmp, monkeypatch):
-    """The instance's diagnosis tab reads diagnosis.json and shows code plus summary."""
+def test_diagnostics_tab_shows_the_recorded_summary(app, ws_tmp, monkeypatch):
+    """The instance's diagnosis tab reads diagnosis.json and shows the summary, never an id."""
     import json
 
     monkeypatch.setenv("MCLAUNCHER_DATA_DIR", str(ws_tmp / "data_diag"))
@@ -229,7 +230,6 @@ def test_diagnostics_tab_shows_the_recorded_code(app, ws_tmp, monkeypatch):
     (folder / "diagnosis.json").write_text(
         json.dumps(
             {
-                "code": "MPL-Crash-0107",
                 "phase": "fatal",
                 "confidence": "high",
                 "recorded_at": 1.0,
@@ -258,15 +258,15 @@ def test_diagnostics_tab_shows_the_recorded_code(app, ws_tmp, monkeypatch):
         # enough: pump until it renders (or let the assertion report what it saw).
         for _ in range(300):
             app.processEvents()
-            if detail.diagnosis_code.text():
+            if detail.diagnosis_body.text():
                 break
             time.sleep(0.01)
-        assert detail.diagnosis_code.text() == "MPL-Crash-0107"
         assert "内存不足" in detail.diagnosis_body.text()
         assert detail.diagnosis_empty.isVisible() is False
         assert detail.diagnosis_copy_button.isEnabled() is True
         detail.copy_diagnosis()
-        assert "MPL-Crash-0107" in QApplication.clipboard().text()
+        copied = QApplication.clipboard().text()
+        assert "内存不足" in copied and "java_class_version" not in copied
     finally:
         if window is not None:
             window.close()
@@ -290,7 +290,7 @@ def test_dialog_renders_from_a_prepared_diagnosis(app, ws_tmp):
         dialog = CrashDiagnosisDialog(window, diagnosis)
         dialog.show()
         app.processEvents()
-        assert dialog.code_label.text() == diagnosis.code
+        assert "MPL-" not in dialog.body_label.text()
         assert dialog.body_label.text().splitlines() == dialog._body_lines
     finally:
         if dialog is not None:

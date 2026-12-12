@@ -29,7 +29,7 @@ Layering::
       facts.py      environment facts (exit code, Java, memory, loader, mods)
       engine.py     phase ladder -> merge by cause -> rank -> fallback
       report.py     keys + arguments only, sanitize(), export zip
-      data/rules.json  the knowledge base (MPL-Launch-#### / MPL-Crash-####)
+      data/rules.json  the knowledge base (readable rule ids)
 
 **The GUI's entry point.** A later phase calls :func:`diagnose` with what it
 knows about the launch it just ran::
@@ -54,20 +54,13 @@ knows about the launch it just ran::
     export_report(dest_zip, diagnosis, translate=gui.i18n.tr)
 
 Everything is local: no network, no upload, no telemetry. `diagnose()` always
-returns a diagnosis — ``MPL-Crash-0000`` (nothing matched) or
-``MPL-Crash-0001`` (nothing analysable) when the knowledge base has no answer.
+returns a diagnosis whose id is ``unknown`` when the knowledge base has no answer (nothing
+analysable, or nothing matched; ``Diagnosis.analysable`` says which).
 """
 
 from __future__ import annotations
 
 from launcher.diagnostics.causes import CAUSE_KEYS, CAUSES, cause_key
-from launcher.diagnostics.codes import (
-    CRASH_PREFIX,
-    LAUNCH_PREFIX,
-    NOTHING_TO_ANALYSE_CODE,
-    RESERVED_CODES,
-    UNKNOWN_CODE,
-)
 from launcher.diagnostics.collector import (
     LogCandidate,
     collect_candidates,
@@ -121,6 +114,7 @@ from launcher.diagnostics.report import (
     render_lines,
     sanitize,
 )
+from launcher.diagnostics.rule_ids import RESERVED_IDS, UNKNOWN_ID
 from launcher.diagnostics.rules import (
     ACTION_TYPES,
     RULE_FILE,
@@ -145,7 +139,6 @@ __all__ = [
     "CAUSES",
     "CAUSE_KEYS",
     "CONFIDENCE_CERTAINTY",
-    "CRASH_PREFIX",
     "ENV_FILENAME",
     "KINDS",
     "KIND_CRASH_REPORT",
@@ -156,14 +149,12 @@ __all__ = [
     "KIND_LAUNCHER",
     "KIND_MODS",
     "KIND_STACK",
-    "LAUNCH_PREFIX",
     "MATCHABLE_KINDS",
     "MODS_FILENAME",
-    "NOTHING_TO_ANALYSE_CODE",
     "PHASES",
-    "RESERVED_CODES",
+    "RESERVED_IDS",
     "RULE_FILE",
-    "UNKNOWN_CODE",
+    "UNKNOWN_ID",
     "VIRTUAL_KINDS",
     "WINDOWS",
     "CrashException",

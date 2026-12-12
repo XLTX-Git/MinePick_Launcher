@@ -2,7 +2,7 @@
   "version": 2,
   "rules": [
     {
-      "code": "MPL-Launch-0002",
+      "id": "java_missing",
       "phase": "launcher",
       "source": "launcher",
       "match": {
@@ -23,7 +23,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Launch-0003",
+      "id": "offline_gate",
       "phase": "launcher",
       "source": "launcher",
       "match": {
@@ -43,7 +43,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Launch-0004",
+      "id": "version_json_broken",
       "phase": "launcher",
       "source": "launcher",
       "match": {
@@ -67,7 +67,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Launch-0005",
+      "id": "download_failed",
       "phase": "launcher",
       "source": "launcher",
       "match": {
@@ -95,7 +95,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Launch-0006",
+      "id": "file_access_denied",
       "phase": "launcher",
       "source": "launcher",
       "match": {
@@ -123,7 +123,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Launch-0007",
+      "id": "disk_full",
       "phase": "launcher",
       "source": "launcher",
       "match": {
@@ -147,7 +147,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Launch-0008",
+      "id": "heap_args_rejected",
       "phase": "launcher",
       "source": "game",
       "match": {
@@ -168,7 +168,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Crash-0101",
+      "id": "out_of_memory",
       "phase": "fatal",
       "sources": [
         "game",
@@ -209,7 +209,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Crash-0109",
+      "id": "native_memory_exhausted",
       "phase": "fatal",
       "sources": [
         "game",
@@ -244,7 +244,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Crash-0103",
+      "id": "gpu_driver_crash",
       "phase": "fatal",
       "sources": [
         "hs_err"
@@ -281,7 +281,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Crash-0104",
+      "id": "missing_dependency",
       "phase": "fatal",
       "sources": [
         "game",
@@ -318,7 +318,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Crash-0105",
+      "id": "duplicate_mods",
       "phase": "fatal",
       "sources": [
         "game",
@@ -351,7 +351,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Crash-0102",
+      "id": "memory_32bit_limit",
       "phase": "primary",
       "sources": [
         "hs_err"
@@ -385,7 +385,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0113",
+      "id": "heap_32bit",
       "phase": "primary",
       "sources": [
         "game",
@@ -421,7 +421,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0106",
+      "id": "mixin_failure",
       "phase": "primary",
       "sources": [
         "game",
@@ -458,7 +458,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0107",
+      "id": "java_class_version",
       "phase": "primary",
       "sources": [
         "game",
@@ -497,7 +497,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0116",
+      "id": "gpu_intel_driver",
       "phase": "primary",
       "sources": [
         "hs_err"
@@ -525,7 +525,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0117",
+      "id": "gpu_amd_driver",
       "phase": "primary",
       "sources": [
         "hs_err"
@@ -553,7 +553,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0118",
+      "id": "gpu_nvidia_driver",
       "phase": "primary",
       "sources": [
         "hs_err"
@@ -581,7 +581,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0120",
+      "id": "opengl_unsupported",
       "phase": "primary",
       "sources": [
         "game",
@@ -618,7 +618,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0121",
+      "id": "corrupt_jar",
       "phase": "primary",
       "sources": [
         "mods",
@@ -652,7 +652,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0124",
+      "id": "incompatible_mods",
       "phase": "primary",
       "sources": [
         "game",
@@ -683,7 +683,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0125",
+      "id": "mod_init_failed",
       "phase": "primary",
       "sources": [
         "game",
@@ -718,7 +718,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0127",
+      "id": "fabric_loader_error",
       "phase": "primary",
       "sources": [
         "game",
@@ -747,7 +747,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0128",
+      "id": "forge_loader_error",
       "phase": "primary",
       "sources": [
         "game",
@@ -777,7 +777,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0131",
+      "id": "content_mod_crash",
       "phase": "primary",
       "sources": [
         "stack"
@@ -811,7 +811,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0108",
+      "id": "suspected_mod",
       "phase": "secondary",
       "sources": [
         "crash_report"
@@ -840,7 +840,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0111",
+      "id": "java_version_required",
       "phase": "secondary",
       "sources": [
         "game",
@@ -870,7 +870,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0114",
+      "id": "main_class_logged",
       "phase": "secondary",
       "sources": [
         "launcher",
@@ -899,7 +899,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0122",
+      "id": "illegal_mod_name",
       "phase": "secondary",
       "sources": [
         "mods"
@@ -925,7 +925,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0123",
+      "id": "mod_id_conflict",
       "phase": "secondary",
       "sources": [
         "mods"
@@ -951,7 +951,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0126",
+      "id": "minecraft_version_mismatch",
       "phase": "secondary",
       "sources": [
         "game",
@@ -986,7 +986,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0129",
+      "id": "forge_install_incomplete",
       "phase": "secondary",
       "sources": [
         "launcher",
@@ -1014,7 +1014,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0130",
+      "id": "forge_duplicate_profiles",
       "phase": "secondary",
       "sources": [
         "launcher"
@@ -1038,7 +1038,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0132",
+      "id": "null_pointer",
       "phase": "secondary",
       "sources": [
         "crash_report"
@@ -1067,7 +1067,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0133",
+      "id": "resource_pack_failure",
       "phase": "secondary",
       "sources": [
         "game",
@@ -1097,7 +1097,7 @@
       ]
     },
     {
-      "code": "MPL-Crash-0134",
+      "id": "shader_mod_conflict",
       "phase": "secondary",
       "sources": [
         "game",
@@ -1127,7 +1127,7 @@
       ]
     },
     {
-      "code": "MPL-Launch-0010",
+      "id": "jvm_option_unknown",
       "phase": "launcher",
       "source": "game",
       "match": {
@@ -1160,7 +1160,7 @@
       "stop": true
     },
     {
-      "code": "MPL-Crash-0135",
+      "id": "main_class_missing",
       "phase": "primary",
       "source": "game",
       "match": {
