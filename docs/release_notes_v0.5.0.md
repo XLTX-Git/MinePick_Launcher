@@ -46,8 +46,8 @@
 
 ## ⚠️ Known issues
 
-- Closing the launcher while a download or an update is still running can crash it. Let the transfer
-  finish first, or stop it from the download page.
+- Quitting while a download is running asks for confirmation first. Choosing to quit interrupts the
+  transfer; the partial `.part` file is kept and the next attempt resumes from it.
 - Accessibility: a manual screen-reader walkthrough (NVDA / Narrator) has not been done. Two things are
   still unconfirmed on a real desktop - how the tables and the "source" dropdowns are announced in
   sequence, and how a tooltip behaves under a real window manager. The automated checks (contrast,
@@ -98,7 +98,7 @@
 - 定时器不再调用已经被销毁的控件——切换语言重建页面时原本会发生。
 ## ⚠️ 已知问题
 
-- 下载或更新还在进行时关闭启动器，可能导致崩溃。请等它传完，或在下载页先取消。
+- 下载还在进行时退出，启动器会先确认。选择退出会中断传输；`.part` 文件保留，下次尝试从断点继续。
 - 无障碍：没有做人工读屏走查（NVDA / Narrator）。有两件事在真机上仍未确认——表格与「来源」下拉框的
   朗读顺序，以及提示条在真实窗口管理器下的行为。自动化检查（对比度、点击目标、键盘可达、可读名称）
   全部通过。
