@@ -113,6 +113,14 @@ def test_unknown_type_is_guessed_from_the_id():
     assert bt.guess_version_type("1.20.1") == "release"
 
 
+def test_the_dotted_snapshot_names_are_guessed_too():
+    """Mojang moved from "25w45a" to "26.4-pre-2" in 2026; both are snapshots, "26.3" is a release."""
+    for version_id in ("26.4-snapshot-3", "26.4-pre-2", "26.4-rc-1", "26.1-snapshot-1"):
+        assert bt.guess_version_type(version_id) == "snapshot", version_id
+    for version_id in ("26.3", "26.1", "1.21.11", "1.20.1"):
+        assert bt.guess_version_type(version_id) == "release", version_id
+
+
 def test_loader_detection_follows_the_inheritance_chain(ws_tmp):
     game = ws_tmp / "game"
     _write_json(

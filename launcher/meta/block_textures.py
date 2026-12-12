@@ -124,7 +124,11 @@ NETWORK_TIMEOUT = 10.0
 WEBP_SIGNATURE = b"WEBP"
 _PNG_IEND = b"IEND\xaeB`\x82"
 
-_SNAPSHOT_RE = re.compile(r"^\d{2}w\d{2}", re.IGNORECASE)
+# Two snapshot spellings: the pre-2026 "25w45a" week format and the dotted "26.4-pre-2" / "26.4-rc-1" /
+# "26.4-snapshot-3" ids Mojang started using in 2026. A bare "26.4" is a release, so the suffix decides.
+_SNAPSHOT_RE = re.compile(
+    r"^(?:\d{2}w\d{2}|\d{1,2}\.\d{1,2}-(?:pre|rc|snapshot)-\d+)", re.IGNORECASE
+)
 _OLD_ALPHA_RE = re.compile(r"^(?:a\d|c\d+\.|inf-|rd-)", re.IGNORECASE)
 _OLD_BETA_RE = re.compile(r"^b\d", re.IGNORECASE)
 _ANCIENT_RELEASE_RE = re.compile(r"^1\.(\d+)(?:\.|$)")
