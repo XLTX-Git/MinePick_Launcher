@@ -126,6 +126,7 @@ class Finding:
     ids: tuple[str, ...]  # every merged rule id (the first one is `id`)
     order: int  # best rule order inside the phase, for stable sorting
     fallback: bool = False
+    captures: tuple[tuple[str, str], ...] = ()
     actions: tuple[ResolvedAction, ...] = ()
 
     @property
@@ -174,6 +175,7 @@ class _Hit:
     rule: Rule
     log: PreparedLog
     lines: tuple[str, ...]
+    captures: tuple[tuple[str, str], ...] = ()
 
 
 def _sort_key(hit: _Hit) -> tuple[int, int, int]:
@@ -215,10 +217,18 @@ def _run_ladder(rules: tuple[Rule, ...], logs: tuple[PreparedLog, ...]) -> list[
             for log in logs:
                 if log.kind not in rule.sources:
                     continue
-                lines = rule.match_lines(log.lines)
-                if lines is None:
+                matched = rule.match_with_captures(log.lines)
+                if matched is None:
                     continue
-                phase_hits.append(_Hit(rule=rule, log=log, lines=tuple(lines[:MAX_EVIDENCE_LINES])))
+                lines, captures = matched
+                phase_hits.append(
+                    _Hit(
+                        rule=rule,
+                        log=log,
+                        lines=tuple(lines[:MAX_EVIDENCE_LINES]),
+                        captures=tuple(sorted(captures.items())),
+                    )
+                )
         hits.extend(phase_hits)
         if phase_hits and any(hit.rule.stop for hit in phase_hits):
             _LOGGER.debug(
@@ -228,14 +238,27 @@ def _run_ladder(rules: tuple[Rule, ...], logs: tuple[PreparedLog, ...]) -> list[
     return hits
 
 
-def _resolve_actions(rule: Rule, facts: EnvironmentFacts) -> tuple[ResolvedAction, ...]:
+def _placeholder(name: str, facts: EnvironmentFacts, captures: dict[str, str]) -> str:
+    """A ``{name}`` value: what the matched line captured, else the environment fact."""
+    if name in captures:
+        return captures[name]
+    return facts.placeholder(name)
+
+
+def _resolve_actions(
+    rule: Rule, facts: EnvironmentFacts, captures: dict[str, str]
+) -> tuple[ResolvedAction, ...]:
     resolved: list[ResolvedAction] = []
     seen: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
     for action in rule.actions:
         params = tuple(
-            (key, value.format_map(_FactMap(facts)))
+            (key, value.format_map(_FactMap(facts, captures)))
             for key, value in action.params
         )
+        # "-" is the unknown-value marker: an action whose subject is unknown would render as
+        # "disable -", which is worse than not offering it at all.
+        if any(value in ("", "-") for _key, value in params):
+            continue
         key = (action.kind, params)
         if key in seen:
             continue
@@ -245,10 +268,10 @@ def _resolve_actions(rule: Rule, facts: EnvironmentFacts) -> tuple[ResolvedActio
 
 
 class _FactMap(dict):
-    """Lazy placeholder map: every name an action uses resolves through the facts."""
+    """Lazy placeholder map: captures first, then the environment facts."""
 
-    def __init__(self, facts: EnvironmentFacts) -> None:
-        super().__init__()
+    def __init__(self, facts: EnvironmentFacts, captures: dict[str, str]) -> None:
+        super().__init__(captures)
         self._facts = facts
 
     def __missing__(self, key: str) -> str:
@@ -265,11 +288,14 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
     for cause, group in groups.items():
         best = min(group, key=_sort_key)
         ids: dict[str, None] = {}
+        captures: dict[str, str] = {}
         evidence: list[Evidence] = []
         seen_evidence: set[tuple[str, str]] = set()
         seen_locations: set[tuple[str, int | str]] = set()
         for hit in sorted(group, key=_sort_key):
             ids.setdefault(hit.rule.id, None)
+            for key, value in hit.captures:
+                captures.setdefault(key, value)
             for item in _evidence_of(hit):
                 key = (item.log_name, item.line)
                 if key in seen_evidence:
@@ -288,7 +314,7 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
                 evidence.append(item)
         advice: list[AdviceItem] = []
         for key, args in split_advice(best.rule.advice):
-            resolved = tuple(facts.placeholder(arg[1:-1]) for arg in args)
+            resolved = tuple(_placeholder(arg[1:-1], facts, captures) for arg in args)
             advice.append((key, resolved))
         findings.append(
             Finding(
@@ -299,8 +325,9 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
                 advice=tuple(advice),
                 evidence=tuple(evidence),
                 ids=tuple(ids),
+                captures=tuple(sorted(captures.items())),
+                actions=_resolve_actions(best.rule, facts, captures),
                 order=best.rule.order,
-                actions=_resolve_actions(best.rule, facts),
             )
         )
     findings.sort(

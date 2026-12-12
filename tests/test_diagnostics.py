@@ -81,7 +81,7 @@ GOLDEN_CASES = [
     ("hs_err_pid4820.log", "hs_err_pid4820.log", "gpu_driver_crash"),
     ("hs_err_pid3312_32bit.log", "hs_err_pid3312_32bit.log", "memory_32bit_limit"),
     ("mixin_failure.latest.log", "logs/latest.log", "mixin_failure"),
-    ("missing_dependency.latest.log", "logs/latest.log", "missing_dependency"),
+    ("missing_dependency.latest.log", "logs/latest.log", "missing_dependency_named"),
     ("wrong_java.latest.log", "logs/latest.log", "java_class_version"),
     ("duplicate_mods.latest.log", "logs/latest.log", "duplicate_mods"),
     ("gbk_launcher.log", "launcher-logs/launcher.log", "file_access_denied"),
@@ -195,6 +195,14 @@ def test_duplicate_id_raises(ws_tmp) -> None:
         data["rules"][1]["id"] = data["rules"][0]["id"]
 
     with pytest.raises(RulesError, match="duplicate rule id"):
+        load_rules(_mutate(ws_tmp, mutate))
+
+
+def test_captures_need_a_named_group(ws_tmp) -> None:
+    def mutate(data):
+        data["rules"][0]["match"] = {"any": [{"regex": "boom", "captures": True}]}
+
+    with pytest.raises(RulesError, match="named group"):
         load_rules(_mutate(ws_tmp, mutate))
 
 

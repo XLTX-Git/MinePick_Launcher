@@ -72,7 +72,7 @@ RULE_KEYS = frozenset(
 )
 MATCH_KEYS = frozenset({"all", "any", "none"})
 TOP_KEYS = frozenset({"version", "rules"})
-MATCHER_KEYS = frozenset({"regex"})
+MATCHER_KEYS = frozenset({"regex", "captures"})
 #: A pure ``{name}`` entry in an advice list is an argument for the previous key.
 _PLACEHOLDER_RE = re.compile(r"^\{[a-z_][a-z0-9_]*\}$")
 
@@ -87,6 +87,8 @@ class Matcher:
 
     pattern: str
     regex: bool = False
+    #: Turn the named groups of the regex into ``{name}`` placeholders for advice and actions.
+    captures: bool = False
     _compiled: re.Pattern[str] | None = field(default=None, repr=False, compare=False)
 
     def hits(self, line: str) -> bool:
@@ -104,6 +106,18 @@ class Matcher:
             if self.hits(line):
                 return line
         return None
+
+    def captures_in(self, line: str) -> dict[str, str]:
+        """The regex's named groups for this line (empty when it does not capture)."""
+        if not (self.regex and self.captures):
+            return {}
+        compiled = self._compiled
+        if compiled is None:  # pragma: no cover - hand-built matcher
+            compiled = re.compile(self.pattern)
+        match = compiled.search(line)
+        if match is None:
+            return {}
+        return {key: value.strip() for key, value in match.groupdict().items() if value}
 
 
 @dataclass(frozen=True)
@@ -145,6 +159,23 @@ class Rule:
     def source(self) -> str:
         """The first source (back-compat for callers that only know one)."""
         return self.sources[0]
+
+    def match_with_captures(self, lines: Sequence[str]) -> tuple[list[str], dict[str, str]] | None:
+        """Evidence lines plus every named group the matching regexes captured."""
+        found = self.match_lines(lines)
+        if found is None:
+            return None
+        captures: dict[str, str] = {}
+        for matcher in (*self.all, *self.any):
+            if not matcher.captures:
+                continue
+            line = matcher.find_line(lines)
+            if line is not None:
+                # First matcher wins: a precise pattern listed before a looser one must not have its
+                # capture overwritten by the looser group (it would shorten "Sodium Extra" to "Sodium").
+                for key, value in matcher.captures_in(line).items():
+                    captures.setdefault(key, value)
+        return found, captures
 
     def match_lines(self, lines: Sequence[str]) -> list[str] | None:
         """Evidence lines when the rule matches, else None.
@@ -193,11 +224,16 @@ def _build_matcher(raw: object, where: str) -> Matcher:
         pattern = raw.get("regex")
         if not isinstance(pattern, str) or not pattern:
             _fail(f"{where}: regex matcher needs a non-empty 'regex' string")
+        captures = raw.get("captures", False)
+        if not isinstance(captures, bool):
+            _fail(f"{where}: 'captures' must be true or false")
         try:
             compiled = re.compile(pattern)
         except re.error as exc:
             _fail(f"{where}: uncompilable regex {pattern!r}: {exc}")
-        return Matcher(pattern=pattern, regex=True, _compiled=compiled)
+        if captures and not compiled.groupindex:
+            _fail(f"{where}: 'captures' needs at least one named group in the regex")
+        return Matcher(pattern=pattern, regex=True, captures=captures, _compiled=compiled)
     _fail(f"{where}: a matcher must be a string or {{'regex': ...}}")
     raise AssertionError("unreachable")  # pragma: no cover
 

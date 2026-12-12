@@ -441,10 +441,12 @@ def test_bad_jar_is_a_certain_finding(ws_tmp) -> None:
     assert evidence[0].log_name == "broken.jar"
     assert evidence[0].line.startswith("invalid-jar:")
     assert evidence[0].location == "broken.jar"  # no line number for a scanning fact
-    assert {action.kind for action in diagnosis.primary.actions} >= {
-        "disable_mod",
-        "open_mods",
-    }
+    # The broken jar is named in the evidence but is not "the suspect mod", so an action that would
+    # read "disable -" is dropped; opening the folder stays and is always actionable.
+    kinds = {action.kind for action in diagnosis.primary.actions}
+    assert "open_mods" in kinds
+    for action in diagnosis.primary.actions:
+        assert all(value not in ("", "-") for _key, value in action.params)
 
 
 def test_illegal_mod_file_name_is_a_suspected_finding(ws_tmp) -> None:
@@ -570,6 +572,21 @@ def test_a_missing_main_class_is_named(ws_tmp):
 def test_unknown_captured_output_still_falls_back(ws_tmp):
     diagnosis = _diagnose_captured(ws_tmp, ["something nobody has a rule for"])
     assert diagnosis.id == UNKNOWN_ID
+
+
+def test_missing_dependency_names_the_mod_and_the_dependency(ws_tmp) -> None:
+    """The log line names both; the advice must say them instead of pointing at the log."""
+    target = _game(ws_tmp) / "logs" / "latest.log"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SAMPLES / "missing_dependency.latest.log", target)
+    diagnosis = diagnose(_context(ws_tmp))
+
+    assert diagnosis.id == "missing_dependency_named"
+    key, args = diagnosis.primary.advice[0]
+    assert key == "diagnosis.crash.missing_dependency.named"
+    assert args == ("Sodium Extra", "fabric-api")
+    for action in diagnosis.primary.actions:
+        assert all(value not in ("", "-") for _key, value in action.params)
 
 
 def test_unknown_report_still_carries_evidence_and_a_checked_summary(ws_tmp) -> None:

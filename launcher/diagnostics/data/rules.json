@@ -281,6 +281,39 @@
       "stop": true
     },
     {
+      "id": "missing_dependency_named",
+      "phase": "fatal",
+      "sources": [
+        "game",
+        "crash_report"
+      ],
+      "match": {
+        "any": [
+          {
+            "regex": "- Mod '(?P<mod>[^']+)' \\((?P<modid>[^)]+)\\) [^\\s]+ requires (?:any version of )?(?P<missing>[a-z0-9_-]+), which is missing",
+            "captures": true
+          },
+          {
+            "regex": "(?i)mod ['\"]?(?P<mod>[^'\"\\s]+)['\"]? .{0,80}?requires (?:any version of )?(?P<missing>[a-z0-9_-]+),? which is missing",
+            "captures": true
+          }
+        ]
+      },
+      "cause": "diagnosis.crash.missing_dependency.cause",
+      "advice": [
+        "diagnosis.crash.missing_dependency.named",
+        "{mod}",
+        "{missing}"
+      ],
+      "confidence": "high",
+      "stop": true,
+      "actions": [
+        {
+          "type": "open_mods"
+        }
+      ]
+    },
+    {
       "id": "missing_dependency",
       "phase": "fatal",
       "sources": [
