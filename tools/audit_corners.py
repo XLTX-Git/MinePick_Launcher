@@ -157,15 +157,21 @@ def _near(left, right, tolerance: int = 12) -> bool:
 
 
 #: Corners that are a 1px blend of a tinted fill and its border, measured and accepted on
-#: 2026-11-11. They are cosmetic: one pixel at a rounded corner, invisible at 100 %, and they predate
-#: this list (the dark theme used to report 21 such corners before the clipped-row and blend rules
-#: above). Anything not listed here still fails the audit.
+#: 2026-11-11, plus one case where glyph ink - not a blend - reaches a corner. They are cosmetic: one
+#: pixel, invisible at 100 %, and they predate this list (the dark theme used to report 21 such corners
+#: before the clipped-row and blend rules above). Anything not listed here still fails the audit.
 _KNOWN_ARTIFACTS: dict[tuple[str, str, str, str], str] = {
     ("dark", "_InstanceCard", "BL,BR", "573x88"): "card corner blends its own hover border",
     # 758x53 -> 758x49: the banner's vertical padding went from 8 to 6px; the same corner blend, at the
     # height it now has.
     ("dark", "QFrame", "BL,BR,TL,TR", "758x49"): "banner fill and border blend at its corners",
     ("dark", "QLabel", "BL,BR", "216x28"): "label on a card: corner blends the two fills",
+    # Measured 2026-12-13: the About page's upstream hint wraps, and its first glyph's descender sits on
+    # the bottom-left corner. The sampled pixel is the hint text colour (#8fa2b8 dark), not a corner
+    # blend, so the audit cannot classify it - but a label paints no frame, and nothing is wrong on
+    # screen. Same size in both themes because the text and the card width are the same.
+    ("dark", "QLabel", "BL", "721x32"): "wrapped hint text reaches the bottom-left corner",
+    ("light", "QLabel", "BL", "721x32"): "wrapped hint text reaches the bottom-left corner",
 }
 
 
