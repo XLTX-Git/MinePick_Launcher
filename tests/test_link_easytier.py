@@ -299,6 +299,49 @@ def test_platform_without_an_asset_returns_missing(monkeypatch) -> None:
     assert result.error is NatProbeError.MISSING
 
 
+def test_a_packaged_exe_uses_the_bundled_cli_without_downloading(ws_tmp, monkeypatch) -> None:
+    """Frozen builds carry easytier-cli.exe; the installer then must not touch a mirror."""
+    import hashlib
+    import sys
+
+    from launcher.link import easytier as et
+
+    data = b"not a real CLI"
+    fake = ws_tmp / "easytier" / et.EASYTIER_PACKAGE.executable
+    fake.parent.mkdir(parents=True)
+    fake.write_bytes(data)
+    package = et.EasytierPackage(
+        version="test",
+        asset="asset.zip",
+        size=1,
+        sha256="0" * 64,
+        executable=et.EASYTIER_PACKAGE.executable,
+        executable_size=len(data),
+        executable_sha256=hashlib.sha256(data).hexdigest(),
+    )
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(fake.parent.parent), raising=False)
+
+    assert et.bundled_cli(package) == fake
+    assert et.cli_path(package) == fake
+    assert et.cli_ready(package) is True
+    assert et.install(package=package) == fake
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("a bundled CLI must not start a mirror race")
+
+    monkeypatch.setattr(et, "_download", forbidden)
+
+
+def test_a_source_run_has_no_bundled_cli(monkeypatch) -> None:
+    import sys
+
+    from launcher.link import easytier as et
+
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert et.bundled_cli() is None
+
+
 def test_the_shipped_constants_stay_for_2_6_4() -> None:
     """The version and both byte counts are the measured v2.6.4 release, not placeholders."""
     assert EASYTIER_PACKAGE.version == "2.6.4"

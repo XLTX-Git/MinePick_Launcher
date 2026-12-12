@@ -129,10 +129,38 @@ def component_dir() -> Path:
     return paths.launcher_dir() / "components" / EASYTIER_DIRNAME
 
 
-def cli_path(package: EasytierPackage | None = None) -> Path | None:
-    """Where the installed CLI lives, or ``None`` when this platform has no package."""
+def bundled_cli(package: EasytierPackage | None = None) -> Path | None:
+    """The CLI inside a packaged EXE, or ``None`` when running from source.
+
+    The Windows installer ships ``easytier-cli.exe`` under ``easytier/`` (a separate process spawned
+    from that directory, never a linked library), so a packaged launcher needs no download at all.
+    A source run has no such directory and keeps the on-demand install path - which is also what the
+    tests exercise.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
     spec = package if package is not None else package_for_platform()
-    return component_dir() / spec.executable if spec is not None else None
+    base = getattr(sys, "_MEIPASS", None)
+    if spec is None or not base:
+        return None
+    candidate = Path(base) / EASYTIER_DIRNAME / spec.executable
+    try:
+        if candidate.stat().st_size != spec.executable_size:
+            return None
+        return candidate if sha256_file(candidate) == spec.executable_sha256 else None
+    except OSError:
+        return None
+
+
+def cli_path(package: EasytierPackage | None = None) -> Path | None:
+    """Where the CLI lives: the bundled copy first, else the installed component."""
+    spec = package if package is not None else package_for_platform()
+    if spec is None:
+        return None
+    bundled = bundled_cli(spec)
+    if bundled is not None:
+        return bundled
+    return component_dir() / spec.executable
 
 
 def cache_path() -> Path:
@@ -145,6 +173,8 @@ def installed_version(package: EasytierPackage | None = None) -> str:
     spec = package if package is not None else package_for_platform()
     if spec is None:
         return ""
+    if bundled_cli(spec) is not None:
+        return spec.version
     try:
         raw = json.loads((component_dir() / METADATA_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -197,6 +227,10 @@ def install(
     spec = package if package is not None else package_for_platform()
     if spec is None:
         raise ComponentError("tools.fail.platform", "no verified EasyTier asset for this platform")
+    bundled = bundled_cli(spec)
+    if bundled is not None:
+        # Already in the EXE: nothing to fetch, and a mirror race would only add latency.
+        return bundled
     destination = component_dir()
     target = destination / spec.executable
     with _INSTALL_LOCK:

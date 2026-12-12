@@ -129,22 +129,21 @@ def render() -> str:
         ),
         "",
         (
-            "EasyTier is **not bundled** in this repository or in the installer. The network check "
-            "downloads the official v2.6.4 Windows archive at runtime, verifies its SHA-256, installs "
-            "only the unmodified `easytier-cli.exe`, and can replace it at any time. EasyTier is "
-            "licensed under **LGPL-3.0**; the complete licence text is at "
-            "<https://www.gnu.org/licenses/lgpl-3.0.txt> and the corresponding source for the "
-            "installed version is at <https://github.com/EasyTier/EasyTier/tree/v2.6.4>. Anyone who "
-            "redistributes the downloaded CLI must include this notice, the LGPL-3.0 text and a way "
-            "to obtain that source."
+            "EasyTier v2.6.4 is **bundled** in the Windows EXE as `easytier/easytier-cli.exe`. It is "
+            "invoked as a separate process - never linked - and the binary is unmodified: replacing it "
+            "with your own build of the same version is supported. EasyTier is licensed under "
+            "**LGPL-3.0**; the complete licence text is at "
+            "<https://www.gnu.org/licenses/lgpl-3.0.txt> and the source for this version is at "
+            "<https://github.com/EasyTier/EasyTier/tree/v2.6.4>. Source builds of this launcher do not "
+            "carry the binary; they download the same verified CLI on first use instead."
         ),
         "",
         (
-            "EasyTier **不随**本仓库或安装包分发。网络自检在运行时下载官方 v2.6.4 Windows 压缩包，"
-            "校验 SHA-256 后只安装未修改的 `easytier-cli.exe`，并可随时替换该文件。EasyTier 以 "
+            "EasyTier v2.6.4 **随**Windows 版 EXE 一起分发，位于 `easytier/easytier-cli.exe`。"
+            "它以独立进程方式调用（不做链接），二进制未经修改，可用同版本的自行构建替换。EasyTier 以 "
             "**LGPL-3.0** 授权；完整许可文本见 <https://www.gnu.org/licenses/lgpl-3.0.txt>，"
-            "所安装版本对应的源码见 <https://github.com/EasyTier/EasyTier/tree/v2.6.4>。"
-            "再分发该 CLI 时，必须保留本声明、LGPL-3.0 许可文本以及获取对应源码的途径。"
+            "该版本对应的源码见 <https://github.com/EasyTier/EasyTier/tree/v2.6.4>。"
+            "从源码运行的启动器不带该二进制，首次使用时会下载同一份并校验的 CLI。"
         ),
         "",
         (

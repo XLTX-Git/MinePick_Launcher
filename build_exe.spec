@@ -15,6 +15,11 @@ block_cipher = None
 _cf_key = Path(SPECPATH) / "build" / "cf_key.txt"
 _cf_key_datas = [(str(_cf_key), "launcher/mods/data")] if _cf_key.is_file() else []
 
+# EasyTier CLI（LGPL-3.0）随包携带：可选的构建输入，来自 gitignored 的 build/easytier/，由
+# scripts/fetch_easytier_cli.py 生成并校验。没有它也能打包——运行时退回按需下载。
+_easytier_cli = Path(SPECPATH) / "build" / "easytier" / "easytier-cli.exe"
+_easytier_datas = [(str(_easytier_cli), "easytier")] if _easytier_cli.is_file() else []
+
 a = Analysis(
     ["run.py"],
     pathex=[],
@@ -29,6 +34,8 @@ a = Analysis(
         ("THIRD_PARTY_NOTICES.md", "."),
         # CurseForge 内置 Key：来自 gitignored 的 build/cf_key.txt，不进入源码仓库
         *_cf_key_datas,
+        # EasyTier CLI：随包分发时以独立进程调用，许可声明见 THIRD_PARTY_NOTICES.md
+        *_easytier_datas,
     ],
     hiddenimports=[
         # pydantic 动态导入与常用可选模块
