@@ -62,6 +62,9 @@ def test_detail_selection_is_a_left_bar_not_a_pill(sheet: str):
     # Primary-coloured text, not the near-black "selected text" token.
     assert "color: __ACCENT_TEXT__" in active_label
     assert "color: __ACCENT_SOFT__" not in active_label
-    # The badge keeps a visible chip on the now-pale row.
-    assert "background: __ACCENT_SOFT__" in active_badge
+    # The count is a number beside the label, not a pill: no chip, no radius, accent text when active.
+    base_badge = _rule_body(sheet, "QLabel#instanceNavBadge")
+    assert "background: transparent" in base_badge
+    assert "border-radius" not in base_badge
+    assert "background" not in active_badge
     assert "color: __ACCENT_TEXT__" in active_badge
