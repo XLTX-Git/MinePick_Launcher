@@ -56,7 +56,7 @@ LIGHT_SHEET = RESOURCES / "style_light.qss"
 #: The pinned digest of gui/resources/style_light.qss. It is a witness, not a convenience: a
 #: stylesheet edit is the one way to change the light theme without touching a token value, so every
 #: deliberate light-sheet change must update this digest in the same commit.
-LIGHT_SHEET_SHA256 = "4e65605b06882f87579b87471ee6ff85382674f2551a2cf6f369f24985ea3df2"
+LIGHT_SHEET_SHA256 = "670fcc9057a66703f6df587edc61a638e61a9d5256e27ea7ad22b73dbb48ea79"
 
 #: A card's fill has to be at least this far from the surface behind it to read as a separate sheet.
 CARD_FLOOR = 1.8
