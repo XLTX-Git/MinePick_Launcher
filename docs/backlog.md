@@ -34,16 +34,6 @@ Scope is UI-1 plus UI-2 and nothing else. Crash-report work (CR-*) and the relea
 the navigation tests that walk `NAV_KEYS` assert on a list that shrinks from nine to eight; the twenty
 re-rendered pictures must match the new sidebar or the README contradicts the build.
 
-## CR-2 - An unanswered crash must still say something (P0)
-
-**Today** the fallback finding has no evidence, no suspect mod and no statement of what was read: the
-dialog shows four short lines. Measured over the eleven crash samples, both the "unknown" and the
-"nothing analysable" cases carry zero evidence lines.
-
-**Done** the fallback carries the suspect mod and jar (both already computed by `CrashStack` /
-`CrashModIndex`), the top stack frame, and a "checked" summary: which logs were read, how many lines,
-how many mods, how many rules were evaluated.
-
 ## CR-3 - Cover crashes no rule recognises (P1)
 
 **Today** a complete vanilla crash report (`tests/data/crash_samples/vanilla_crash_report.txt`) falls

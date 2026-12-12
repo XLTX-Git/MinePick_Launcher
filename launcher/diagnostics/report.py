@@ -171,6 +171,22 @@ def render_lines(
                 )
             )
 
+    if primary.fallback and diagnosis.analysable:
+        # "Unknown" with nothing else reads like the launcher did not try. State what it looked at, and
+        # where the stack points, even when no rule could name the cause.
+        lines.append("")
+        lines.append(tr("diagnosis.section.checked"))
+        for log in diagnosis.logs:
+            lines.append("· " + tr("diagnosis.checked.log", log.name, log.total_lines))
+        lines.append("· " + tr("diagnosis.checked.mods", len(diagnosis.facts.mods)))
+        lines.append("· " + tr("diagnosis.checked.rules", diagnosis.rules_evaluated))
+        suspect = diagnosis.facts.suspect_text
+        suspect_file = diagnosis.facts.suspect_file
+        if suspect and suspect_file and suspect_file != "-":
+            lines.append("· " + tr("diagnosis.checked.suspect", f"{suspect} · {suspect_file}"))
+        elif suspect and suspect != "-":
+            lines.append("· " + tr("diagnosis.checked.suspect", suspect))
+
     lines.append("")
     lines.append(tr("diagnosis.local_only"))
     return lines

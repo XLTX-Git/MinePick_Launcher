@@ -150,6 +150,7 @@ class Diagnosis:
     facts: EnvironmentFacts
     exit_code: int | None
     analysable: bool
+    rules_evaluated: int = 0
     mod_index: CrashModIndex | None = None
     stack: CrashStack | None = None
 
@@ -312,7 +313,19 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
     return tuple(findings)
 
 
-def _fallback(*, analysable: bool) -> Finding:
+def _fallback(
+    *,
+    analysable: bool,
+    stack: CrashStack | None = None,
+    logs: tuple[PreparedLog, ...] = (),
+) -> Finding:
+    """The answer when the knowledge base has none.
+
+    A bare "unknown" reads like the launcher did nothing, so the analysable case still carries what the
+    earlier layers already knew: the deepest exception header and the first stack frames, tagged with the
+    file and line they came from. The dialog renders them as evidence, and ``render_lines`` adds a
+    "checked" summary (how many logs, mods and rules were looked at) for the same reason.
+    """
     if analysable:
         return Finding(
             id=UNKNOWN_ID,
@@ -320,7 +333,7 @@ def _fallback(*, analysable: bool) -> Finding:
             confidence="low",
             cause=UNKNOWN_CAUSE_KEY,
             advice=((UNKNOWN_ADVICE_KEY, ()),),
-            evidence=(),
+            evidence=_fallback_evidence(stack, logs),
             ids=(UNKNOWN_ID,),
             order=-1,
             fallback=True,
@@ -336,6 +349,40 @@ def _fallback(*, analysable: bool) -> Finding:
         order=-1,
         fallback=True,
     )
+
+
+def _fallback_evidence(
+    stack: CrashStack | None, logs: tuple[PreparedLog, ...]
+) -> tuple[Evidence, ...]:
+    """The exception header and the first frames, as evidence a reader can act on."""
+    if stack is None:
+        return ()
+    kinds = {log.name: log.kind for log in logs}
+    items: list[Evidence] = []
+    seen: set[tuple[str, int]] = set()
+
+    def add(log_name: str, log_line: int, text: str, matched: str) -> None:
+        key = (log_name, log_line)
+        if key in seen or len(items) >= 4:
+            return
+        seen.add(key)
+        items.append(
+            Evidence(
+                log_name=log_name,
+                log_kind=kinds.get(log_name, "game"),
+                line=text[:400],
+                matched=matched,
+                line_number=log_line,
+            )
+        )
+
+    root = stack.root_exception
+    if root is not None:
+        header = f"{root.kind}: {root.message}" if root.message else root.kind
+        add(root.log_name, root.log_line, header, root.kind)
+    for frame in stack.frames[:3]:
+        add(frame.log_name, frame.log_line, frame.describe(), "frame")
+    return tuple(items)
 
 
 def _log_findings(findings: tuple[Finding, ...], logs: list[PreparedLog]) -> None:
@@ -416,7 +463,13 @@ def diagnose(
     findings = _merge(hits, resolved_facts)
     analysable = bool(real_logs)
     if not findings:
-        findings = (_fallback(analysable=analysable),)
+        findings = (
+            _fallback(
+                analysable=analysable,
+                stack=resolved_stack,
+                logs=tuple(resolved_logs),
+            ),
+        )
 
     _log_findings(findings, real_logs)
     return Diagnosis(
@@ -428,6 +481,7 @@ def diagnose(
         facts=resolved_facts,
         exit_code=context.exit_code,
         analysable=analysable,
+        rules_evaluated=len(resolved_rules),
         mod_index=resolved_index,
         stack=resolved_stack,
     )

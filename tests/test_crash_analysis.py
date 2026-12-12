@@ -572,6 +572,31 @@ def test_unknown_captured_output_still_falls_back(ws_tmp):
     assert diagnosis.id == UNKNOWN_ID
 
 
+def test_unknown_report_still_carries_evidence_and_a_checked_summary(ws_tmp) -> None:
+    """No rule matches a plain vanilla crash, yet the answer must not read as "nothing was tried"."""
+    from gui import i18n
+    from launcher.diagnostics import render_lines
+
+    target = _game(ws_tmp) / "crash-reports" / "crash-2026-09-25_21.14.11-client.txt"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SAMPLES / "vanilla_crash_report.txt", target)
+    diagnosis = diagnose(_context(ws_tmp))
+
+    assert diagnosis.id == UNKNOWN_ID
+    assert diagnosis.primary.evidence, "the exception header and frame are known: cite them"
+    assert "NullPointerException" in diagnosis.primary.evidence[0].line
+    assert diagnosis.rules_evaluated >= 25
+
+    i18n.set_language("zh_cn")
+    try:
+        text = "\n".join(render_lines(diagnosis, i18n.tr))
+    finally:
+        i18n.set_language("zh_cn")
+    assert i18n.TRANSLATIONS["zh_cn"]["diagnosis.section.checked"] in text
+    assert str(diagnosis.rules_evaluated) in text
+    assert "NullPointerException" in text
+
+
 def test_no_identifier_is_rendered_anywhere(ws_tmp) -> None:
     """The rule ids are for maintainers: neither the dialog text nor the export may carry one."""
     from launcher.diagnostics import render_lines
