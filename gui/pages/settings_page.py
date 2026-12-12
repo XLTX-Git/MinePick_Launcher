@@ -633,10 +633,17 @@ class SettingsPage(QWidget):
         self.tabs.currentChanged.connect(self._remember_tab)
         self._restore_tab()
 
+        card = QWidget()
+        card.setObjectName("settingsCard")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 8, 16, 16)
+        card_layout.setSpacing(0)
+        card_layout.addWidget(self.tabs)
+
         outer = QVBoxLayout(self)
         style_page_layout(outer)
         add_page_top_inset(outer)
-        outer.addWidget(self.tabs)
+        outer.addWidget(card)
 
         self.browse_java.clicked.connect(self._browse_java)
         self.encrypt_button.clicked.connect(self._change_password)
@@ -656,11 +663,14 @@ class SettingsPage(QWidget):
         return form
 
     def _tab_page(self, form: QFormLayout, *extras: QWidget) -> QScrollArea:
-        """A scrollable card holding one form and any widgets that belong under it."""
+        """One tab's scrollable content: the form plus any widgets that belong under it.
+
+        The card is drawn once, around the whole tab widget (see the constructor), so the tab strip
+        sits inside the same card as the rows instead of floating above it.
+        """
         inner = QWidget()
-        inner.setObjectName("settingsCard")
         layout = QVBoxLayout(inner)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(0, 12, 0, 0)
         layout.setSpacing(12)
         layout.addLayout(form)
         for widget in extras:
