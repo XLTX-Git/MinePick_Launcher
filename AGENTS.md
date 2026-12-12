@@ -22,7 +22,7 @@ launcher reads/writes its own data directory next to the EXE (`config/`), never 
 | Backend (no Qt) | `launcher/` - install, launch, instances, mods, java, link (Terracotta), net, meta, update |
 | GUI | `gui/` - `main_window.py`, `pages/`, `widgets.py`, `theme.py`, `i18n.py`, `tasks.py` |
 | Stylesheets | `gui/resources/style.qss` (dark), `style_light.qss` |
-| Tests | `tests/` (~2 180 tests, ~22 minutes for the full run) |
+| Tests | `tests/` (~2 230 tests, ~24 minutes for the full run) |
 | Verification tools | `tools/` - `ui_regression.py`, `audit_*.py`, `check_readme_sync.py`, `shot_pages.py`, `build_source_zip.py` |
 | Docs | `docs/` - `<name>.md` is **English**, `<name>_zh.md` is **Chinese** (same direction as the README) |
 | Screenshots | `docs/screenshots/<page>_zh.png` and `_en.png`; the seven other READMEs embed `_en`, the two Chinese ones `_zh` |
@@ -38,7 +38,7 @@ python -m ruff check launcher gui tests  # lint, always
 python tools/ui_regression.py --list-checks   # the gate's current checks - the only source of truth
 python tools/ui_regression.py --quick         # the gate (skips screenshot rendering)
 python tools/ui_regression.py                 # the gate + screenshots
-python -m pytest -q                           # the whole suite alone, ~22 minutes
+python -m pytest -q                           # the whole suite alone, ~24 minutes
 python scripts/check_headers.py --fix         # GPL header on a new source file
 python tools/check_readme_sync.py             # nine READMEs must report 0 drift
 python tools/build_source_zip.py              # writes dist/Source_code.zip; the release copies it to Releases/

@@ -41,7 +41,7 @@ How much of this you run depends on what you changed:
 ```powershell
 ruff check launcher gui tests            # lint, every change
 python tools/ui_regression.py --quick    # any UI change; runs seven checks
-pytest -q                                # the whole suite, ~20 minutes
+pytest -q                                # the whole suite, ~24 minutes
 ```
 
 - **Documentation only** (README, docs, CONTRIBUTING): no `pytest` at all. Run
@@ -49,7 +49,7 @@ pytest -q                                # the whole suite, ~20 minutes
   (`pytest tests/test_readme_page_header_claim.py`) — that is what those files can break.
 - **While developing**: run the test files you touched. A single file is seconds, and that is the loop
   you want.
-- **Before marking a pull request ready**: the whole suite once, `pytest -q` (~20 minutes). The lint and
+- **Before marking a pull request ready**: the whole suite once, `pytest -q` (~24 minutes). The lint and
   UI checks above apply to every change either way.
 
 `--quick` skips screenshots. The release gate runs the full script, so a UI change that only passes

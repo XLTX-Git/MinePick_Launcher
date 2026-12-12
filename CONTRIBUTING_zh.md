@@ -36,14 +36,14 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ```powershell
 ruff check launcher gui tests            # 静态检查，每次都要
 python tools/ui_regression.py --quick    # 改了界面就要跑；共七项检查
-pytest -q                                # 全量测试，约 20 分钟
+pytest -q                                # 全量测试，约 24 分钟
 ```
 
 - **只改文档**（README、docs、CONTRIBUTING）：**不用跑 pytest**。跑
   `python tools/check_readme_sync.py` 与 README 相关测试（`pytest tests/test_readme_page_header_claim.py`）
   ——那才是这些文件能弄坏的东西。
 - **开发过程中**：只跑你动过的那几个测试文件。单个文件是秒级，这才是你需要的循环。
-- **标记 pull request 为「待合并」之前**：跑一次全量 `pytest -q`（约 20 分钟）。上面的 lint 与界面检查
+- **标记 pull request 为「待合并」之前**：跑一次全量 `pytest -q`（约 24 分钟）。上面的 lint 与界面检查
   任何改动都要跑。
 
 `--quick` 会跳过截图。发版门槛跑的是完整脚本，所以只过 `--quick` 的界面改动还不算完成——但足以开一个
