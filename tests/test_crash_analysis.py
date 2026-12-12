@@ -32,6 +32,7 @@ import json
 import os
 import shutil
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -572,6 +573,40 @@ def test_a_missing_main_class_is_named(ws_tmp):
 def test_unknown_captured_output_still_falls_back(ws_tmp):
     diagnosis = _diagnose_captured(ws_tmp, ["something nobody has a rule for"])
     assert diagnosis.id == UNKNOWN_ID
+
+
+def test_a_java_requirement_names_both_versions(ws_tmp) -> None:
+    """The log says which Java the loader wants and which one launched it; the advice says both."""
+    target = _game(ws_tmp) / "logs" / "latest.log"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SAMPLES / "wrong_java.latest.log", target)
+
+    context = replace(_context(ws_tmp), java_major=8)
+    diagnosis = diagnose(context)
+
+    assert diagnosis.id == "java_version_required_named"
+    key, args = diagnosis.primary.advice[0]
+    assert key == "diagnosis.crash.java_required.named"
+    assert args == ("17", "8")
+
+
+def test_conflicting_mods_are_named(ws_tmp) -> None:
+    """Fabric names both sides of a conflict; the advice repeats them instead of saying "some mods"."""
+    logs = _game(ws_tmp) / "logs"
+    logs.mkdir(parents=True)
+    (logs / "latest.log").write_text(
+        "# synthetic sample: shaped after a real log, not captured from one\n"
+        "net.fabricmc.loader.impl.discovery.ModResolutionException: "
+        "Mod resolution encountered an incompatible mod set!\n"
+        " - Mod 'Sodium' (sodium) 0.6.5 conflicts with 'Iris' (iris) 1.8.1\n",
+        encoding="utf-8",
+    )
+    diagnosis = diagnose(_context(ws_tmp))
+
+    assert diagnosis.id == "incompatible_mods_named"
+    key, args = diagnosis.primary.advice[0]
+    assert key == "diagnosis.crash.incompatible_mods.named"
+    assert args == ("Sodium", "Iris")
 
 
 def test_missing_dependency_names_the_mod_and_the_dependency(ws_tmp) -> None:

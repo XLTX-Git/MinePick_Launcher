@@ -82,7 +82,7 @@ GOLDEN_CASES = [
     ("hs_err_pid3312_32bit.log", "hs_err_pid3312_32bit.log", "memory_32bit_limit"),
     ("mixin_failure.latest.log", "logs/latest.log", "mixin_failure"),
     ("missing_dependency.latest.log", "logs/latest.log", "missing_dependency_named"),
-    ("wrong_java.latest.log", "logs/latest.log", "java_class_version"),
+    ("wrong_java.latest.log", "logs/latest.log", "java_version_required_named"),
     ("duplicate_mods.latest.log", "logs/latest.log", "duplicate_mods"),
     ("gbk_launcher.log", "launcher-logs/launcher.log", "file_access_denied"),
     (

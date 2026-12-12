@@ -326,8 +326,6 @@
           "Missing or unsupported mandatory dependencies",
           "MissingDependenciesException",
           "Missing Mods:",
-          "Mod resolution encountered an incompatible mod set",
-          "Incompatible mod set!",
           "requires any version of",
           "Unmet dependency",
           "which is missing",
@@ -487,6 +485,36 @@
         },
         {
           "type": "open_mods"
+        }
+      ]
+    },
+    {
+      "id": "java_version_required_named",
+      "phase": "primary",
+      "sources": [
+        "game",
+        "crash_report",
+        "launcher"
+      ],
+      "match": {
+        "any": [
+          {
+            "regex": "(?i)(?:requires|needs|minimum(?: of)?) (?:java|jdk) (?P<required>\\d{1,2})(?:\\.\\d+)?",
+            "captures": true
+          }
+        ]
+      },
+      "cause": "diagnosis.crash.java_required.cause",
+      "advice": [
+        "diagnosis.crash.java_required.named",
+        "{required}",
+        "{java}"
+      ],
+      "confidence": "high",
+      "actions": [
+        {
+          "type": "open_help",
+          "topic": "java"
         }
       ]
     },
@@ -679,6 +707,38 @@
           "type": "disable_mod",
           "mod": "{suspect_file}"
         },
+        {
+          "type": "open_mods"
+        }
+      ]
+    },
+    {
+      "id": "incompatible_mods_named",
+      "phase": "primary",
+      "sources": [
+        "game",
+        "crash_report"
+      ],
+      "match": {
+        "any": [
+          {
+            "regex": "(?i)mod ['\"]?(?P<mod>[^'\"\\s]+)['\"]? .{0,90}?conflicts with ['\"]?(?P<other>[^'\"\\s]+)",
+            "captures": true
+          },
+          {
+            "regex": "(?i)mod ['\"]?(?P<mod>[^'\"\\s]+)['\"]? .{0,60}?requires version (?P<version>[^\\s]+) of mod ['\"]?(?P<other>[^'\"\\s]+)",
+            "captures": true
+          }
+        ]
+      },
+      "cause": "diagnosis.crash.incompatible_mods.cause",
+      "advice": [
+        "diagnosis.crash.incompatible_mods.named",
+        "{mod}",
+        "{other}"
+      ],
+      "confidence": "high",
+      "actions": [
         {
           "type": "open_mods"
         }
