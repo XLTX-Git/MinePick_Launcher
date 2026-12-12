@@ -23,8 +23,9 @@ localized text, and this module only lays that out and wires the actions. Nothin
 here talks to the network, and the exported report is sanitized by the core
 before it is written.
 
-Buttons: dismiss, open the log file, export a diagnosis report, copy the code
-and summary. Clicking the backdrop never dismisses the dialog; Esc does.
+Buttons: the actions the matched rule suggests (open the mods folder, disable the mod, show help)
+as real buttons, then dismiss / open the log / export a report / copy the summary. Clicking the
+backdrop never dismisses the dialog; Esc does.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -43,7 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gui import i18n
+from gui import diagnosis_actions, i18n, inwindow_dialog
 from gui.overlay import BlurOverlay
 from gui.widgets import set_app_status
 from launcher.diagnostics import (
@@ -70,7 +72,12 @@ class CrashDiagnosisDialog:
         self._diagnosis = diagnosis
         self._log_path = log_path
         self._overlay = BlurOverlay(window, severity=self._severity())
-        self._body_lines = render_lines(diagnosis, i18n.tr, include_title=False)
+        # Buttons below carry the actions, so the body leaves them out; the copied summary keeps
+        # them so a pasted report still says what to do.
+        self._body_lines = render_lines(
+            diagnosis, i18n.tr, include_title=False, include_actions=False
+        )
+        self._copy_lines = render_lines(diagnosis, i18n.tr, include_title=False)
         self._build()
 
     # ---------- public ----------
@@ -145,6 +152,17 @@ class CrashDiagnosisDialog:
         area.setMaximumHeight(320)
         layout.addWidget(area, 1)
 
+        self._action_buttons: list[QPushButton] = []
+        self._actions_row = QHBoxLayout()
+        self._actions_row.setSpacing(8)
+        self._actions_row.addStretch(1)
+        layout.addLayout(self._actions_row)
+        for action in self._diagnosis.primary.actions:
+            button = self._action_button(action)
+            if button is not None:
+                self._actions_row.insertWidget(self._actions_row.count() - 1, button)
+                self._action_buttons.append(button)
+
         buttons = QGridLayout()
         buttons.setSpacing(8)
         self._log_button = QPushButton(i18n.tr("diagnosis.dialog.open_log"))
@@ -169,13 +187,129 @@ class CrashDiagnosisDialog:
 
     # ---------- actions ----------
 
+    def _mods_dir(self) -> Path | None:
+        raw = self._diagnosis.facts.mods_dir
+        return Path(raw) if raw else None
+
+    def _action_button(self, action) -> QPushButton | None:
+        """A rule's suggestion as a button that actually does it.
+
+        ``set_memory`` writes the instance sidecar and says a restart is needed; nothing else can make
+        it take effect while the game is not running.
+        """
+        label = i18n.tr(action.i18n_key, *action.args)
+        if action.kind == "disable_mod":
+            target = diagnosis_actions.mod_file(self._mods_dir(), action.param("mod"))
+            if target is None:
+                return None
+            button = QPushButton(label)
+            button.setObjectName("secondaryButton")
+            button.setAccessibleName(label)
+            button.clicked.connect(
+                lambda _checked=False, path=target, btn=button: self._disable_mod(path, btn)
+            )
+            return button
+        if action.kind == "open_mods":
+            if self._mods_dir() is None and not self._diagnosis.facts.launch_dir:
+                return None
+            button = QPushButton(label)
+            button.setObjectName("secondaryButton")
+            button.setAccessibleName(label)
+            button.clicked.connect(self._open_mods)
+            return button
+        if action.kind == "set_memory":
+            suggested = action.param("memory")
+            button = QPushButton(label)
+            button.setObjectName("secondaryButton")
+            button.setAccessibleName(label)
+            button.clicked.connect(
+                lambda _checked=False, btn=button: self._apply_memory(suggested, btn)
+            )
+            return button
+        if action.kind == "open_help":
+            button = QPushButton(label)
+            button.setObjectName("secondaryButton")
+            button.setAccessibleName(label)
+            button.clicked.connect(self._show_help)
+            return button
+        return None
+
+    def _open_mods(self) -> None:
+        target = self._mods_dir()
+        if target is None or not target.is_dir():
+            raw = self._diagnosis.facts.launch_dir
+            target = Path(raw) if raw else None
+        if target is None or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(target))):
+            set_app_status(
+                self._window,
+                i18n.tr("instances.detail.diagnosis.open_failed", str(target or "")),
+                "error",
+            )
+
+    def _disable_mod(self, target: Path, button: QPushButton) -> None:
+        if not inwindow_dialog.question(
+            self._window,
+            i18n.tr("instances.detail.diagnosis.disable.title"),
+            i18n.tr("instances.detail.diagnosis.disable.msg", target.name),
+        ):
+            return
+        try:
+            diagnosis_actions.disable_mod_file(target)
+        except OSError as exc:
+            set_app_status(
+                self._window,
+                i18n.tr("instances.detail.diagnosis.disable_failed", str(exc)),
+                "error",
+            )
+            return
+        set_app_status(
+            self._window, i18n.tr("instances.detail.diagnosis.disabled", target.name)
+        )
+        # The file is gone from the loader's point of view: offering the same rename again would fail.
+        button.setEnabled(False)
+
+    def _apply_memory(self, value: str, button: QPushButton) -> None:
+        """Write the suggested memory into the instance sidecar; it applies on the next launch."""
+        try:
+            memory = float(value)
+        except (TypeError, ValueError):
+            return
+        from launcher.instances import InstancesError, set_instance_settings
+
+        facts = self._diagnosis.facts
+        try:
+            set_instance_settings(
+                facts.instance_id,
+                game_dir=Path(facts.game_dir) if facts.game_dir else None,
+                memory_gb=memory,
+            )
+        except (InstancesError, OSError) as exc:
+            set_app_status(
+                self._window,
+                i18n.tr("instances.detail.diagnosis.memory_failed", str(exc)),
+                "error",
+            )
+            return
+        set_app_status(
+            self._window, i18n.tr("instances.detail.diagnosis.memory_set", f"{memory:g}")
+        )
+        button.setEnabled(False)
+
+    def _show_help(self) -> None:
+        primary = self._diagnosis.primary
+        advice = "\n".join(i18n.tr(key, *args) for key, args in primary.advice)
+        text = i18n.tr(primary.cause) + (("\n\n" + advice) if advice else "")
+        inwindow_dialog.information(
+            self._window, i18n.tr("instances.detail.diagnosis.help.title"), text
+        )
+
     def _open_log(self) -> None:
         if self._log_path is None:
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._log_path)))
 
     def _copy(self) -> None:
-        summary = "\n".join(self._body_lines)
+        summary = "\n".join(self._copy_lines)
         QGuiApplication.clipboard().setText(summary)
         set_app_status(self._window, i18n.tr("diagnosis.dialog.copied"))
 

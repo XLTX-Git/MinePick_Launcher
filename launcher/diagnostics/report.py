@@ -118,11 +118,14 @@ def render_lines(
     translate: Translate | None = None,
     *,
     include_title: bool = True,
+    include_actions: bool = True,
 ) -> list[str]:
     """The user-facing summary as a list of lines (keys + arguments only).
 
     ``include_title`` is off for the dialog, which draws its own heading above the body - otherwise
     the word "diagnosis" appears twice in a row now that the body starts with the phase.
+    ``include_actions`` is off there too: the dialog renders the actions as buttons, so printing them
+    as bullets above would offer the same thing twice. The copied summary keeps them.
     """
     tr = translate or default_translate
     primary = diagnosis.primary
@@ -142,7 +145,7 @@ def render_lines(
     lines.append(tr("diagnosis.section.advice"))
     for key, args in primary.advice:
         lines.append("· " + tr(key, *args))
-    if primary.actions:
+    if include_actions and primary.actions:
         lines.append("")
         lines.append(tr("diagnosis.section.actions"))
         for action in primary.actions:

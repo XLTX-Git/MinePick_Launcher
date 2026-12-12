@@ -45,13 +45,10 @@ also surfaces up to two secondary candidates instead of one winner.
 
 ## CR-4 - Advice that can be followed (P2)
 
-**Today** 36 of 39 rules carry exactly one advice sentence; the placeholder mechanism supports
-arguments but no rule uses one. Thirty rules define `actions`, yet the dialog renders them as body
-text - no button.
+**Today** the dialog can run an action button (set memory, disable the mod, open the mods folder,
+view help), but most rules still give a single advice sentence.
 
-**Done** high-frequency rules carry two or three ordered steps with values interpolated (allocated
-memory, required versus current Java); `actions` become buttons (disable this mod, open the mods
-folder, raise memory).
+**Done** high-frequency rules carry two or three ordered steps with values interpolated.
 
 ## CR-5 - An export someone can navigate (P3)
 

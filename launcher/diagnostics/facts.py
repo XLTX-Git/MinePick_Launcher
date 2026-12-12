@@ -82,6 +82,7 @@ class EnvironmentFacts:
     game_dir: str
     launch_dir: str
     mods: tuple[ModFact, ...]
+    mods_dir: str = ""
     # ---- filled by the analysis layers (stack / mod index) ----
     suspect_id: str = ""
     suspect_name: str = ""
@@ -233,6 +234,7 @@ def collect_facts(context: DiagnosisContext) -> EnvironmentFacts:
         os_name=os_name_text(),
         os_arch=os_arch_text(),
         game_dir=str(context.resolved_game_dir()),
+        mods_dir=str(mods_dir) if mods_dir is not None else "",
         launch_dir=str(context.resolved_launch_dir()),
         mods=mods,
     )

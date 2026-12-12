@@ -96,7 +96,9 @@ def test_failing_exit_shows_the_diagnosis(app, ws_tmp):
         assert "MPL-" not in dialog.body_label.text()
         assert dialog.body_label.text()  # the localized explanation is not empty
         labels = {b.text() for b in dialog.overlay.findChildren(QPushButton)}
-        assert len(labels) == 4  # dismiss / open log / export / copy
+        # The four fixed buttons are always there; action buttons come from the matched rule.
+        assert {"查看日志", "导出诊断报告", "复制摘要", "知道了"} <= labels
+        assert not any(label.endswith(("-", "–")) for label in labels)
         QTest.keyClick(dialog.overlay, Qt.Key.Key_Escape)
         # The overlay fades out before it hides (S3), so wait for the exit animation to finish.
         QTest.qWait(EXIT_MS + 80)
@@ -296,6 +298,50 @@ def test_dialog_renders_from_a_prepared_diagnosis(app, ws_tmp):
         if dialog is not None:
             dialog.close()
         window.close()
+
+def test_the_dialog_offers_the_rules_action_as_a_button(app, ws_tmp):
+    """A rule's suggestion becomes a button, and the body stops printing it as a bullet."""
+    from gui import i18n
+    from launcher.diagnostics import diagnose
+
+    game = _game_with_log(ws_tmp, "wrong_java.latest.log")
+    window = QWidget()
+    window.show()
+    app.processEvents()
+    dialog = None
+    try:
+        diagnosis = diagnose(
+            context_for_launch(version_id="1.20.1", game_dir=game, exit_code=1, started=0.0)
+        )
+        assert diagnosis.primary.actions, "this rule suggests viewing help"
+        dialog = CrashDiagnosisDialog(window, diagnosis)
+        dialog.show()
+        app.processEvents()
+
+        labels = [button.text() for button in dialog.overlay.findChildren(QPushButton)]
+        assert i18n.tr("diagnosis.action.open_help") in labels
+        assert "diagnosis.section.actions" not in dialog.body_label.text()
+        assert i18n.tr("diagnosis.section.actions") in "\n".join(dialog._copy_lines)
+    finally:
+        if dialog is not None:
+            dialog.close()
+        window.close()
+        app.processEvents()
+
+
+def test_disabling_a_mod_renames_the_jar(ws_tmp):
+    """The shared helper every disable button calls: the jar stays, the loader stops seeing it."""
+    from gui.diagnosis_actions import disable_mod_file, mod_file
+
+    jar = ws_tmp / "sodium.jar"
+    jar.write_bytes(b"PK\x03\x04")
+    target = mod_file(ws_tmp, "sodium.jar")
+    assert target == jar
+    disabled = disable_mod_file(target)
+    assert disabled.name == "sodium.jar.disabled"
+    assert disabled.is_file() and not jar.exists()
+    assert mod_file(ws_tmp, "sodium.jar") is None
+
 
 def _dismiss_button(overlay) -> QPushButton:
     """The 关闭 button inside a shown overlay (the only primary button on the card)."""

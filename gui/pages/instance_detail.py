@@ -75,7 +75,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gui import block_icons, i18n, inwindow_dialog, nav_icons, paint_utils, theme
+from gui import (
+    block_icons,
+    diagnosis_actions,
+    i18n,
+    inwindow_dialog,
+    nav_icons,
+    paint_utils,
+    theme,
+)
 from gui.accessibility_launch import (
     prepare_launch_accessibility,
     trigger_source_for_click,
@@ -3599,13 +3607,9 @@ class InstanceDetail(QWidget):
         return None
 
     def _mod_action_target(self, name: str) -> Path | None:
-        if not name or name == "-" or self.resolved is None:
+        if self.resolved is None:
             return None
-        target = self.resolved.mods_dir / name
-        try:
-            return target if target.is_file() else None
-        except OSError:
-            return None
+        return diagnosis_actions.mod_file(self.resolved.mods_dir, name)
 
     def _open_mods_folder(self) -> None:
         if self.resolved is None:
@@ -3625,9 +3629,8 @@ class InstanceDetail(QWidget):
             tr("instances.detail.diagnosis.disable.msg", target.name),
         ):
             return
-        disabled = target.with_name(target.name + ".disabled")
         try:
-            target.replace(disabled)
+            diagnosis_actions.disable_mod_file(target)
         except OSError as exc:
             set_app_status(
                 self, tr("instances.detail.diagnosis.disable_failed", str(exc)), "error"
