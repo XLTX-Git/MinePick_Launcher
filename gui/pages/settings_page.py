@@ -56,6 +56,7 @@ from gui.view_state import STATE_FILENAME
 from gui.widgets import (
     AccessibilityPreferenceGroup,
     ElidedLabel,
+    NoWheelDoubleSpinBox,
     NoWheelSpinBox,
     add_page_top_inset,
     set_app_status,
@@ -109,15 +110,28 @@ def _hint_label(text: str) -> QLabel:
     return label
 
 
-def _field_with_hint(field: QWidget, hint: str) -> QWidget:
-    """A field plus its hint line, in the 4px stack the other settings rows use."""
+def _row_label(title: str, hint: str = "", *, hint_widget: QWidget | None = None) -> QWidget:
+    """The label column: the row's title and, under it, the explanation.
+
+    The hint used to sit under the control, so every row that had one was twice as tall and the
+    second column of the grid started at a different height. Keeping the explanation in the label
+    column leaves one vertical line for every control, which is what makes the rows a grid.
+    """
     box = QWidget()
     stack = QVBoxLayout(box)
     stack.setContentsMargins(0, 0, 0, 0)
-    stack.setSpacing(4)
-    stack.addWidget(field)
-    if hint:
-        stack.addWidget(_hint_label(hint))
+    stack.setSpacing(2)
+    if title:
+        label = QLabel(title)
+        label.setObjectName("settingsFieldLabel")
+        label.setFixedWidth(FIELD_LABEL_WIDTH)
+        label.setWordWrap(True)
+        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        stack.addWidget(label)
+    hint_label = hint_widget if hint_widget is not None else (_hint_label(hint) if hint else None)
+    if hint_label is not None:
+        stack.addWidget(hint_label)
+    stack.addStretch(1)
     return box
 
 
@@ -238,8 +252,21 @@ class SettingsPage(QWidget):
         # The handle is a 16px circle: give the widget room for it instead of letting the
         # default 15px size hint clip it into an oval.
         self.memory_slider.setFixedHeight(20)
-        self.memory_value_label = QLabel("")
-        self.memory_value_label.setObjectName("memoryValue")
+        # The number is editable: the slider is coarse (0.5 GB steps) and a keyboard user should not
+        # have to drag it. Same widget name as the old read-out for the QSS colour/font rules.
+        self.memory_value_spin = NoWheelDoubleSpinBox()
+        self.memory_value_spin.setObjectName("memoryValue")
+        self.memory_value_spin.setDecimals(1)
+        self.memory_value_spin.setSingleStep(0.5)
+        self.memory_value_spin.setRange(1.0, 64.0)
+        # Commit on Enter / focus-out, not per keystroke: typing "12" would otherwise pass through 1.
+        self.memory_value_spin.setKeyboardTracking(False)
+        self.memory_value_spin.setAlignment(Qt.AlignmentFlag.AlignRight)
+        # Fixed, not Expanding: the number must not claim the slider's spare width.
+        self.memory_value_spin.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self.memory_value_spin.setAccessibleName(tr("settings.memory"))
         self.memory_recommend_label = QLabel("")
         self.memory_recommend_label.setObjectName("hint")
         self.memory_warning_label = QLabel("")
@@ -256,7 +283,7 @@ class SettingsPage(QWidget):
         memory_row_layout.setContentsMargins(0, 0, 0, 0)
         memory_row_layout.setSpacing(12)
         memory_row_layout.addWidget(self.memory_slider, 1)
-        memory_row_layout.addWidget(self.memory_value_label, 0)
+        memory_row_layout.addWidget(self.memory_value_spin, 0)
         memory_row.setFixedHeight(FIELD_HEIGHT)
         self.memory_box = QWidget()
         memory_box_layout = QVBoxLayout(self.memory_box)
@@ -285,12 +312,7 @@ class SettingsPage(QWidget):
         self.download_segments_hint = QLabel(tr("settings.download_segments.single_hint"))
         self.download_segments_hint.setObjectName("hint")
         self.download_segments_hint.setWordWrap(True)
-        self.download_segments_box = QWidget()
-        segments_layout = QVBoxLayout(self.download_segments_box)
-        segments_layout.setContentsMargins(0, 0, 0, 0)
-        segments_layout.setSpacing(4)
-        segments_layout.addWidget(self.download_segments_spin)
-        segments_layout.addWidget(self.download_segments_hint)
+        # The spin is the row's field; its explanation lives in the label column (see _row_label).
         # Version isolation is a fixed choice, so it is a dropdown like the other enumerated
         # settings. It stays where the checkbox was (same tab position); the old sentence becomes
         # the hint under the row instead of a checkbox label.
@@ -521,23 +543,25 @@ class SettingsPage(QWidget):
         java_box = QWidget()
         java_stack = QVBoxLayout(java_box)
         java_stack.setContentsMargins(0, 0, 0, 0)
-        java_stack.setSpacing(4)
+        java_stack.setSpacing(0)
         java_stack.addLayout(java_row)
-        java_stack.addWidget(_hint_label(java_hint))
         game_form.addRow(tr("settings.game_dir"), self.folder_box)
         # 版本隔离 sits with the game folder, not after the accessibility group: both answer "where do
         # an instance's files go", and under 无障碍 it read as one of that group's options.
         game_form.addRow(self.isolation_row)
-        game_form.addRow(java_label, java_box)
+        game_form.addRow(_row_label(java_label, java_hint), java_box)
         game_form.addRow(tr("settings.memory") + tr("unit.gb.label"), self.memory_box)
-        game_form.addRow("", _field_with_hint(self.memory_auto_check, memory_auto_hint))
+        game_form.addRow(_row_label("", memory_auto_hint), self.memory_auto_check)
         downloads_form.addRow(tr("settings.concurrency"), self.concurrency_spin)
-        downloads_form.addRow(tr("settings.download_segments"), self.download_segments_box)
+        downloads_form.addRow(
+            _row_label(tr("settings.download_segments"), hint_widget=self.download_segments_hint),
+            self.download_segments_spin,
+        )
         speed_label, speed_hint = split_label_hint(tr("settings.speed_limit"))
         # WCAG 4.1.2: the spin sits in a box (field + hint), so QFormLayout no longer hands it the
         # row label - the same reason the segments spin is named by hand.
         self.speed_limit_spin.setAccessibleName(speed_label)
-        downloads_form.addRow(speed_label, _field_with_hint(self.speed_limit_spin, speed_hint))
+        downloads_form.addRow(_row_label(speed_label, speed_hint), self.speed_limit_spin)
         downloads_form.addRow(tr("settings.source.meta"), self.source_meta_combo)
         # The hint belongs under the second dropdown, not in a row of its own: a separate row paid
         # the form's whole row spacing for one line of 12px text, which is what made the block
@@ -552,7 +576,7 @@ class SettingsPage(QWidget):
         proxy_label, proxy_hint = split_label_hint(tr("settings.proxy"))
         # Same as above: the hint box takes the row label out of QFormLayout's reach.
         self.proxy_edit.setAccessibleName(proxy_label)
-        downloads_form.addRow(proxy_label, _field_with_hint(self.proxy_edit, proxy_hint))
+        downloads_form.addRow(_row_label(proxy_label, proxy_hint), self.proxy_edit)
         downloads_form.addRow(tr("settings.cf_key"), self.cf_key_edit)
         downloads_form.addRow("", self.cf_key_status)
         advanced_form.addRow("", self.online_identity_box)
@@ -652,6 +676,8 @@ class SettingsPage(QWidget):
         self.theme_combo.currentIndexChanged.connect(self._update_title_bar_swatch)
         self._reserve_memory_value_width()
         self.load()
+        # Connected after load(): filling the field must not write the config back with defaults.
+        self.memory_value_spin.valueChanged.connect(self._on_memory_value_edited)
         self._connect_autosave()
         self._start_font_fill()
 
@@ -718,12 +744,11 @@ class SettingsPage(QWidget):
         """
         from launcher.memory import CONFIG_MAX_HEAP_GB
 
-        label = self.memory_value_label
-        label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        label.setText(f"{CONFIG_MAX_HEAP_GB:.1f}")
-        label.ensurePolished()
-        label.setMinimumWidth(label.sizeHint().width())
-        label.clear()
+        spin = self.memory_value_spin
+        spin.setValue(CONFIG_MAX_HEAP_GB)
+        spin.ensurePolished()
+        spin.setMinimumWidth(spin.sizeHint().width())
+        spin.setValue(self._memory_value)
 
     def _connect_autosave(self) -> None:
         """There is no Save button: every control writes its value as soon as it changes.
@@ -893,12 +918,15 @@ class SettingsPage(QWidget):
             label_item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
             if label_item is not None and label_item.widget() is not None:
                 label = label_item.widget()
-                label.setObjectName("settingsFieldLabel")
                 label.setFixedWidth(FIELD_LABEL_WIDTH)
-                label.setAlignment(
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                )
-                label.setWordWrap(True)
+                if isinstance(label, QLabel):
+                    # A plain label built for this row; the composite ones (_row_label) already
+                    # sized their own title label and only need the column width.
+                    label.setObjectName("settingsFieldLabel")
+                    label.setAlignment(
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                    )
+                    label.setWordWrap(True)
             # The field's height comes from its own stylesheet minimum now (a QLineEdit/QComboBox
             # grows to 34/35px at the 13px font), so there is no fixed-height pass over the rows here.
         # The folder list is several rows tall: its label reads as the row's heading, so it sits at the
@@ -1164,7 +1192,7 @@ class SettingsPage(QWidget):
     def _on_memory_auto_toggled(self, checked: bool) -> None:
         """Auto mode owns the value; the slider and its read-out go quiet, not away."""
         self.memory_slider.setEnabled(not checked)
-        self.memory_value_label.setEnabled(not checked)
+        self.memory_value_spin.setEnabled(not checked)
 
     def _refresh_memory_bounds(self) -> None:
         """Recompute the device range (and the 32-bit ceiling) and clamp the thumb, not the value.
@@ -1220,12 +1248,26 @@ class SettingsPage(QWidget):
         if not self.memory_slider.isSliderDown():
             self.save()
 
+    def _on_memory_value_edited(self, value: float) -> None:
+        """Typing or stepping the number does what dragging the slider does, then saves."""
+        if self._updating_memory_slider:
+            return
+        self._memory_value = round(float(value), 2)
+        self._position_memory_slider()
+        self._update_memory_labels()
+        self.save()
+
     def _update_memory_labels(self) -> None:
         """Paint the GB read-out, the device recommendation and any non-blocking warning."""
-        # The field shows the number only; "GB" is in the row label. The accessible description
-        # still says the unit out loud, because a screen reader has no label column to lean on.
-        value_text = f"{self._memory_value:.1f}"
-        self.memory_value_label.setText(value_text)
+        # The field shows the number only; "GB" is in the row label. Blocked so painting the value
+        # never loops back through the spin box's own change handler.
+        self.memory_value_spin.blockSignals(True)
+        try:
+            self.memory_value_spin.setValue(
+                min(self._memory_value, self.memory_value_spin.maximum())
+            )
+        finally:
+            self.memory_value_spin.blockSignals(False)
         self.memory_recommend_label.setText(
             tr("settings.memory_recommend", f"{self._memory_max_gb:g}")
         )
@@ -1245,7 +1287,9 @@ class SettingsPage(QWidget):
             )
         self.memory_warning_label.setText("\n".join(warnings))
         self.memory_warning_label.setVisible(bool(warnings))
-        description = value_text + " " + tr("unit.gb") + " · " + self.memory_recommend_label.text()
+        description = (
+            f"{self._memory_value:.1f} " + tr("unit.gb") + " · " + self.memory_recommend_label.text()
+        )
         if warnings:
             description += " · " + " ".join(warnings)
         self.memory_slider.setAccessibleDescription(description)

@@ -177,10 +177,12 @@ def test_settings_rows_are_compact_and_labels_have_room(app, monkeypatch, ws_tmp
         assert all(label.width() == 216 for label in labels)
         form = page.findChild(QFormLayout)
         assert form.verticalSpacing() == 6
+        # The card wraps the whole tab widget now: the tab strip sits inside its top padding, and
+        # the single child means no inter-block spacing.
         card = page.findChild(QWidget, "settingsCard")
         margins = card.layout().contentsMargins()
-        assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (16, 16, 16, 16)
-        assert card.layout().spacing() == 12
+        assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (16, 8, 16, 16)
+        assert card.layout().spacing() == 0
     finally:
         window.close()
 
@@ -553,7 +555,7 @@ def test_settings_memory_slider_keeps_an_above_range_value(app, monkeypatch, ws_
     try:
         assert page.memory_slider.maximum() == 14  # 1.0 .. 8.0 in 0.5 GB steps
         assert page.memory_slider.value() == 14  # thumb parked at max, not at 32 GB
-        assert page.memory_value_label.text() == "32.0"  # the number; GB is in the row label
+        assert page.memory_value_spin.value() == 32.0  # the number; GB is in the row label
         assert page.memory_warning_label.text()
         page.save()
         stored, _ = config.load()
