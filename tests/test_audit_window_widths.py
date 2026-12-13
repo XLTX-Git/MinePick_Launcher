@@ -113,10 +113,10 @@ def test_gate_lists_elision_without_failing(app):
         page.deleteLater()
 
 
-def test_gate_ships_the_four_widths_and_twelve_screens():
-    """The gate's own scope: four widths, the nine pages, the detail view and its two media sections."""
+def test_gate_ships_the_four_widths_and_eleven_screens():
+    """The gate's own scope: four widths, the eight pages, the detail view and its two media sections."""
     assert audit.DEFAULT_WIDTHS == (1000, 1050, 1400, 1800)
-    assert len(audit.SCREENS) == 12
+    assert len(audit.SCREENS) == 11
     assert "instances/detail" in audit.SCREENS
     assert "instances/detail/screenshots" in audit.SCREENS
     assert "instances/detail/servers" in audit.SCREENS
@@ -124,7 +124,6 @@ def test_gate_ships_the_four_widths_and_twelve_screens():
         "launch",
         "instances",
         "versions",
-        "java",
         "account",
         "mods",
         "tools",

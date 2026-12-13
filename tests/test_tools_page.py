@@ -1331,7 +1331,8 @@ def test_tools_is_the_nav_entry_after_resources(app, monkeypatch, ws_tmp) -> Non
     from gui import nav_icons
     from gui.main_window import NAV_KEYS, MainWindow
 
-    assert NAV_KEYS.index("mods") == 5
+    # 资源 is row 4: the Java page left the rail, so everything after 版本 moved up one.
+    assert NAV_KEYS.index("mods") == 4
     # 截图 / 服务器 left the rail for the instance detail sidebar; favorites was deleted.
     assert NAV_KEYS[NAV_KEYS.index("mods") + 1] == "tools"
     assert NAV_KEYS.index("settings") == NAV_KEYS.index("tools") + 1
