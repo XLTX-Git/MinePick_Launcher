@@ -55,8 +55,6 @@
 
 ## 已知缺口
 
-- **`NeoForge 21.1.5`**（截图渲染器里的演示值）未核实：NeoForge 的 Maven 主机连不上，它的 GitHub
-  标签里也没看到这个构建。它不出现在任何已发布截图里。
 - **当前提交没有跑过完整门槛**（见「测试证据」）。
 - **发版动作**按规矩搁置：README 横幅、`tests/test_release_version.py`、标签、`Releases/`、
   GitHub Release 都等维护者发话。

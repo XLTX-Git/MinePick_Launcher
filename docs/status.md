@@ -57,8 +57,6 @@ CI runs a 66-file subset of the suite (`@.github/ci-tests.txt`), not the whole t
 
 ## Known gaps
 
-- **`NeoForge 21.1.5`** (a demo value in the screenshot renderer) is unverified: the NeoForge Maven host
-  was unreachable and its GitHub tags did not show that build. It appears in no published screenshot.
 - **Full gate on the current commit** has not been run (see Test evidence).
 - **Release actions** are pending by design: the README banners, `tests/test_release_version.py`, the
   tag, `Releases/` and the GitHub release all wait for the maintainer.

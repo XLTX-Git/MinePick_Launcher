@@ -186,6 +186,9 @@ def ensure_preview(root: Path, game_dir: Path | None = None) -> tuple[Path, Path
         "1.21.11",
         "fabric-loader-0.19.3-1.21.11",
         "1.20.1-forge-47.4.22",
+        # 21.1.5 is a real build: Prism meta (net.neoforged) lists it as a 1.21.1 release dated
+        # 2024-08-11. Maven.neoforged.net is unreachable from the development network, so that was
+        # the verification source instead (checked 2026-12-13).
         "neoforge-21.1.5",
     ]
     for vid in versions:
