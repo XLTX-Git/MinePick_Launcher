@@ -54,7 +54,6 @@ tr = i18n.tr
 from gui.pages.about_page import AboutPage
 from gui.pages.downloads_page import DownloadsPage
 from gui.pages.instances_page import InstancesPage
-from gui.pages.java_page import JavaPage
 from gui.pages.launch_page import LaunchPage
 from gui.pages.login_page import LoginPage
 from gui.pages.mods_page import ResourcesPage
@@ -69,7 +68,6 @@ NAV_KEYS = [
     "launch",
     "instances",
     "versions",
-    "java",
     "account",
     "mods",
     "tools",
@@ -484,8 +482,7 @@ class MainWindow(QMainWindow):
             # The versions page's install flow is frozen; this subclass is the adapter that connects it
             # to the window's task list without editing a line of the flow (gui/pages/versions_tasks.py).
             "versions": TaskAwareVersionsPage,
-            "java": JavaPage,
-            "account": LoginPage,
+                    "account": LoginPage,
             "mods": ResourcesPage,
             "settings": SettingsPage,
             "about": AboutPage,

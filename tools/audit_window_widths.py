@@ -73,13 +73,12 @@ DEFAULT_WIDTHS = (1000, 1050, 1400, 1800)
 WINDOW_HEIGHT = 915
 DEFAULT_LANGUAGE = "zh_cn"
 DEFAULT_THEME = "light"
-#: The nine top-level pages, then the instance detail view and its two media sections (they have no
+#: The eight top-level pages, then the instance detail view and its two media sections (they have no
 #: rail entry of their own, so the only way to audit them is through the detail page's sidebar).
 SCREENS = (
     "launch",
     "instances",
     "versions",
-    "java",
     "account",
     "mods",
     "tools",

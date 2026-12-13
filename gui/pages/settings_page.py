@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui import i18n, inwindow_dialog
+from gui.pages.java_page import JavaRuntimeSection
 from gui.theme import (
     DEFAULT_ACCENTS,
     normalize_hex,
@@ -643,9 +644,12 @@ class SettingsPage(QWidget):
         self.tabs.setObjectName("settingsTabs")
         self.tabs.setAccessibleName(tr("nav.settings"))
         self.tabs.setDocumentMode(False)
+        # The Java runtime manager is part of the game tab now: it answers the same question as the
+        # Java path row above it, and the standalone page is gone from the navigation.
+        self.java_section = JavaRuntimeSection()
         self._tab_pages = {
             "appearance": self._tab_page(appearance_form, self.accessibility_box),
-            "game": self._tab_page(game_form),
+            "game": self._tab_page(game_form, self.java_section),
             "downloads": self._tab_page(downloads_form),
             "advanced": self._tab_page(advanced_form),
         }

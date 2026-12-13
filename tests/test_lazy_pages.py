@@ -78,14 +78,14 @@ def test_visiting_a_page_builds_exactly_that_page(window, app):
 
 
 def test_repeat_visits_do_not_rebuild(window, app):
-    first = window.pages["java"]
-    window.sidebar.setCurrentRow(NAV_KEYS.index("java"))
+    first = window.pages["versions"]
+    window.sidebar.setCurrentRow(NAV_KEYS.index("versions"))
     app.processEvents()
     window.sidebar.setCurrentRow(0)
     app.processEvents()
-    window.sidebar.setCurrentRow(NAV_KEYS.index("java"))
+    window.sidebar.setCurrentRow(NAV_KEYS.index("versions"))
     app.processEvents()
-    assert window.pages["java"] is first
+    assert window.pages["versions"] is first
 
 
 def test_iteration_materialises_every_page(window):

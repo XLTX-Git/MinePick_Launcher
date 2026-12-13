@@ -16,7 +16,6 @@ fixed part, and the numbers are the caller's.
 | 启动 | Launch | `nav.launch` |
 | 实例 | Instances | `nav.instances` |
 | 版本 | Versions | `nav.versions` |
-| Java | Java | `nav.java` |
 | 账号 | Account | `nav.account` |
 | 资源 | Resources | `nav.mods` |
 | 工具 | Tools | `nav.tools` |

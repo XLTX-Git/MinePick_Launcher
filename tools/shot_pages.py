@@ -910,8 +910,9 @@ def main() -> int:
     # load page data through the real code paths (background workers, stubbed sources)
     window.pages["versions"].refresh()
     wait_for_workers(app, QThreadPool.globalInstance(), 15.0)
-    window.pages["java"].refresh()
-    wait_for_workers(app, QThreadPool.globalInstance(), 15.0)
+    # The Java runtime manager is a section of Settings › Game now, and its probe is stubbed above
+    # (`java_page.list_java = []`), so building the settings page is enough; no extra refresh call.
+    window.pages["settings"]
 
     from gui.main_window import NAV_KEYS  # single source of truth for the page order
 

@@ -40,7 +40,6 @@ ICON_FILES: dict[str, str] = {
     "launch": "play",
     "instances": "layers",
     "versions": "download",
-    "java": "coffee",
     "account": "user",
     "mods": "puzzle",
     # 截图 / 服务器 are sections of the instance detail page now (they used to be top-level rail

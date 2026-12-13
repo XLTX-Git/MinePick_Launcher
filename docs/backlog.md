@@ -90,34 +90,6 @@ Version banners in the nine READMEs, `tests/test_release_version.LAST_RELEASED`,
 smoke run, a regenerated `Source_code.zip`, refreshed `Releases/`, the `v0.5.0` tag and the GitHub
 release. Steps live in [`github_release.md`](github_release.md).
 
-## UI-1 - The Java page
-
-**Today** the page is two cards: "managed Java (downloaded by the launcher)" and "detected Java". The
-second one is empty in the demo data and takes a third of the screen; the first shows a preview path
-and a 118 B runtime, so the capture cannot be published as it stands. The managed runtime shows only a
-path and a size; a red "delete" button sits on every row; the version badge repeats the version in the
-title.
-
-**The bigger question** why is Java a top-level destination at all? None of its jobs start there:
-choosing Java for a version already lives in the instance settings, installing missing Java is a
-launch-failure action, and deleting a runtime is rare housekeeping. HMCL has no Java entry in its
-navigation (game settings → game Java, plus a "download Java" dialog); PCL CE keeps it under settings.
-
-**Decided 2026-12-12 - option A: fold it into settings.** The Java page leaves `NAV_KEYS` (nine rows
-become eight) and the runtime inventory becomes a section inside the settings "Game" tab, with the
-install and delete actions in the same section. What stays where it is: the per-instance Java override
-in the instance settings, and the version-level Java choice in the version page. The free-text "Java
-path" row stays as the manual override, but the list becomes the first thing a reader sees, ordered by
-version with the source (managed / system) and the number of instances using each runtime.
-
-Two entry points must exist, because that is how people actually arrive: the failure card for a launch
-that could not find a Java gets an "install Java N" action, and that action opens settings on the Game
-tab with the install row focused.
-
-**Cost** the sidebar changes, so all twenty published screenshots need re-rendering; the nav key and
-icon table, `shot_pages.py` (it calls `window.pages["java"].refresh()`), the settings page, the
-glossary (the nav label disappears), and the tests that walk the nav.
-
 ## UI-2 - The settings page layout
 
 **Today** one long form with no grouping, and two grids fighting each other: the game-directory row
@@ -166,3 +138,7 @@ Game tab rather than a page of its own; do not build that section twice.
 **Progress 2026-12-13** the four tabs exist (Appearance / Game / Downloads / Advanced): labels in
 nine languages, the tools page QSS reused, the last tab remembered, `open_tab(key)` for jumps.
 The first step - the grid - is still open.
+
+**Done 2026-12-13** the four tabs, the hints in the label column and the editable memory
+field (spin box <-> slider) are in. The Java page merged into the Game tab, the rail went
+from nine entries to eight, and every published screenshot was re-rendered.

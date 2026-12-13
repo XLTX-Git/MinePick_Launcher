@@ -15,12 +15,14 @@
 # You should have received a copy of the GNU General Public License
 # along with MinePick Launcher. If not, see <https://www.gnu.org/licenses/>.
 
-"""Nine navigation entries: the order, the rail, the page each row reaches, and the width floor.
+"""Eight navigation entries: the order, the rail, the page each row reaches, and the width floor.
 
 The three pages that briefly lived on the rail (截图 / 服务器 / 收藏夹) are gone from it: screenshots
 and servers are sections of the instance detail page, favorites was deleted. Every place that indexes
-the rail goes through ``NAV_KEYS`` itself, and this file pins the list back to the nine destinations
-and the 1000px product floor.
+the rail goes through ``NAV_KEYS`` itself, and this file pins the list back to the eight destinations
+and the 1000px product floor. Java (咖啡) left the rail when its page became a section of
+Settings › Game: the launcher asked "which Java?" in two places, and the path field plus the
+runtime manager now sit together.
 """
 
 from __future__ import annotations
@@ -38,7 +40,6 @@ EXPECTED_NAV = [
     "launch",
     "instances",
     "versions",
-    "java",
     "account",
     "mods",
     "tools",
@@ -79,8 +80,8 @@ def window(app, monkeypatch, ws_tmp):
     app.processEvents()
 
 
-def test_the_navigation_is_back_to_nine_entries() -> None:
-    assert len(NAV_KEYS) == 9
+def test_the_navigation_is_back_to_eight_entries() -> None:
+    assert len(NAV_KEYS) == 8
     assert NAV_KEYS == EXPECTED_NAV
     # The three removed destinations must not sneak back between 资源 and 工具.
     assert NAV_KEYS.index("mods") + 1 == NAV_KEYS.index("tools")
@@ -115,7 +116,7 @@ def test_every_nav_key_has_a_unique_icon() -> None:
     assert "favorites" not in nav_icons.ICON_FILES
 
 
-def test_the_rail_shows_nine_translated_entries(window, app) -> None:
+def test_the_rail_shows_eight_translated_entries(window, app) -> None:
     from gui import i18n
 
     assert window.sidebar.count() == len(NAV_KEYS)

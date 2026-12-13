@@ -46,11 +46,9 @@ from gui import i18n, inwindow_dialog, paint_utils
 from gui.tasks import task_center_of
 from gui.widgets import (
     EmptyState,
-    add_page_top_inset,
     apply_no_focus_outline,
     disable_keeping_focus,
     set_app_status,
-    style_page_layout,
     widget_alive,
 )
 from gui.workers import ProgressBridge, RateTracker, run_in_background
@@ -368,11 +366,17 @@ class _JavaRow(QWidget):
         painter.end()
 
 
-class JavaPage(QWidget):
+class JavaRuntimeSection(QWidget):
+    """The Java runtime manager, embedded in Settings › Game.
+
+    It used to be a top-level page of its own, which meant the launcher asked the same "which Java?"
+    question in two places: a page full of runtimes, and the path field in settings. The page is gone;
+    this widget is its body, dropped under the settings form on the Game tab.
+    """
+
     def __init__(self) -> None:
         super().__init__()
-        # Scopes the light sheet's card + dense-row rules to this page.
-        self.setObjectName("javaPage")
+        self.setObjectName("javaRuntime")
         self._managed: dict[int, object] = {}
         self.rows: list[_JavaRow] = []
         self.detected_rows: list[_JavaRow] = []
@@ -434,8 +438,9 @@ class JavaPage(QWidget):
         install_layout.addStretch(1)
 
         layout = QVBoxLayout(self)
-        style_page_layout(layout)
-        add_page_top_inset(layout)
+        # Embedded in a settings tab: no page margins of its own, the card already pads.
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
         layout.addWidget(self.managed_card, 1)
         layout.addWidget(self.detected_card, 1)
         layout.addWidget(install_card)

@@ -378,7 +378,8 @@ def test_ui_language_switch(app, monkeypatch, ws_tmp):
         app.processEvents()
         assert window.sidebar.item(0).text() == "Launch"
         assert window.sidebar.item(1).text() == "Instances"
-        assert window.sidebar.item(5).text() == "Resources"
+        # 资源 moved from row 5 to row 4 when the Java page left the rail.
+        assert window.sidebar.item(4).text() == "Resources"
         assert window.pages["launch"].launch_button.text() == "Launch Game"
         assert window.pages["versions"].install_button.text() == "Install This Version"
         assert window.pages["mods"].mods_tab.open_folder_button.text() == "Open Mods Folder"
@@ -387,7 +388,7 @@ def test_ui_language_switch(app, monkeypatch, ws_tmp):
         window.build_pages()
         app.processEvents()
         assert window.sidebar.item(0).text() == "启动"
-        assert window.sidebar.item(5).text() == "资源"
+        assert window.sidebar.item(4).text() == "资源"
     finally:
         i18n.set_language("zh_cn")
         if window is not None:
@@ -453,8 +454,8 @@ def test_batch1_widgets_exist(app, monkeypatch, ws_tmp):
     assert versions.list.objectName() == "versionList"
     assert not hasattr(versions, "table")
     assert versions.list.count() == 0  # nothing was fetched offline
-    # java page: both runtime tables became white cards with dense rows
-    java = window.pages["java"]
+    # java runtime manager: now the bottom half of Settings › Game, same white cards and dense rows
+    java = window.pages["settings"].java_section
     assert not hasattr(java, "managed_table") and not hasattr(java, "detected_table")
     assert java.managed_list.objectName() == "javaManagedList"
     assert java.detected_list.objectName() == "javaDetectedList"
