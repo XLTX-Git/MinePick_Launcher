@@ -14,13 +14,6 @@ an editable memory value, the Java manager folded into the Game tab, the rail do
 entries to eight, and all twelve published screenshots re-rendered. Full suite and gate green.
 What is left is listed below.
 
-## CR-4 - Advice that can be followed (P2)
-
-**Today** the dialog can run an action button (set memory, disable the mod, open the mods folder,
-view help), but most rules still give a single advice sentence.
-
-**Done** high-frequency rules carry two or three ordered steps with values interpolated.
-
 ## CR-6 - The dialog should show its environment (P4)
 
 **Today** memory, Java, mod count and exit code exist in the facts but appear only in the exported

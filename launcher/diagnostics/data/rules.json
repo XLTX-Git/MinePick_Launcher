@@ -193,7 +193,9 @@
       "cause": "diagnosis.crash.oom.cause",
       "advice": [
         "diagnosis.crash.oom.advice",
-        "{memory}"
+        "{memory}",
+        "diagnosis.crash.oom.step_close",
+        "diagnosis.crash.oom.step_mods"
       ],
       "confidence": "high",
       "actions": [
@@ -269,7 +271,8 @@
       },
       "cause": "diagnosis.crash.gpu_driver.cause",
       "advice": [
-        "diagnosis.crash.gpu_driver.advice"
+        "diagnosis.crash.gpu_driver.advice",
+        "diagnosis.crash.gpu_driver.step_vanilla"
       ],
       "confidence": "high",
       "actions": [
@@ -303,7 +306,8 @@
       "advice": [
         "diagnosis.crash.missing_dependency.named",
         "{mod}",
-        "{missing}"
+        "{missing}",
+        "diagnosis.crash.missing_dependency.step_install"
       ],
       "confidence": "high",
       "stop": true,
@@ -475,7 +479,8 @@
       },
       "cause": "diagnosis.crash.mixin_failure.cause",
       "advice": [
-        "diagnosis.crash.mixin_failure.advice"
+        "diagnosis.crash.mixin_failure.advice",
+        "diagnosis.crash.mixin_failure.step_one"
       ],
       "confidence": "high",
       "actions": [
@@ -508,7 +513,8 @@
       "advice": [
         "diagnosis.crash.java_required.named",
         "{required}",
-        "{java}"
+        "{java}",
+        "diagnosis.crash.java_required.step_install"
       ],
       "confidence": "high",
       "actions": [
@@ -735,7 +741,8 @@
       "advice": [
         "diagnosis.crash.incompatible_mods.named",
         "{mod}",
-        "{other}"
+        "{other}",
+        "diagnosis.crash.incompatible_mods.step_one"
       ],
       "confidence": "high",
       "actions": [
