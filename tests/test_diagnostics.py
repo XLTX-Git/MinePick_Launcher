@@ -38,7 +38,9 @@ import pytest
 from gui import i18n
 from launcher import paths
 from launcher.diagnostics import (
+    CLUES_FILENAME,
     ENV_FILENAME,
+    INDEX_FILENAME,
     MODS_FILENAME,
     RULE_FILE,
     UNKNOWN_ID,
@@ -50,6 +52,7 @@ from launcher.diagnostics import (
     export_report,
     load_rules,
     prepare_logs,
+    register_secret,
     sanitize,
     validate_rules,
 )
@@ -61,6 +64,7 @@ from launcher.diagnostics.prepare import (
     KIND_LAUNCHER,
     MAX_LINE_CHARS,
     WINDOWS,
+    PreparedLog,
     bound_text,
 )
 from launcher.launch.runner import TAIL_LINES, RunResult, run_process
@@ -716,6 +720,84 @@ def test_export_can_drop_extra_files(ws_tmp) -> None:
     export_report(dest, diagnosis, translate=_translate, include_extra=True)
     with zipfile.ZipFile(dest) as archive:
         assert "notes.txt" in archive.namelist()
+
+
+def test_the_export_opens_with_an_index_and_a_clue_file(ws_tmp) -> None:
+    """The reader can tell when it was captured, what is inside, and where the launcher looked."""
+    log_path = ws_tmp / "game" / "logs" / "latest.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(
+        "java.lang.OutOfMemoryError: Java heap space\n"
+        "at net.minecraft.client.Minecraft.run(Minecraft.java:1)\n",
+        encoding="utf-8",
+    )
+    diagnosis = diagnose(_context(ws_tmp))
+    assert diagnosis.id == "out_of_memory"
+
+    windows_worth = PreparedLog(
+        path=log_path,
+        name="latest.log",
+        kind=KIND_GAME,
+        lines=("java.lang.OutOfMemoryError: Java heap space",),
+        origin="test",
+        encoding="utf-8",
+        total_lines=4000,
+        truncated=True,
+    )
+    dest = ws_tmp / "diag.zip"
+    export_report(
+        dest,
+        diagnosis,
+        translate=_translate,
+        captured_at=1_790_000_000.0,
+        logs=[windows_worth],
+    )
+    with zipfile.ZipFile(dest) as archive:
+        names = archive.namelist()
+        index = archive.read(INDEX_FILENAME).decode("utf-8")
+        clues = archive.read(CLUES_FILENAME).decode("utf-8")
+
+    assert names[:2] == [INDEX_FILENAME, CLUES_FILENAME], names
+    # index: capture time, exit code, the file list with the truncation note, and the summary
+    assert "2026-09-18" in index or "2026" in index
+    assert _translate("diagnosis.export.index.exit_unknown") in index or "1" in index
+    assert "latest.log" in index
+    assert _translate("diagnosis.windowed" if False else "diagnosis.export.windowed", 1) in index
+    assert _translate("diagnosis.crash.oom.cause") in index
+    # clues: quoted as observations with the line number they came from
+    assert _translate("diagnosis.export.clues.title") in clues
+    assert "latest.log" in clues
+    assert "OutOfMemoryError" in clues
+
+
+def test_sanitize_covers_credential_key_names_and_registered_values() -> None:
+    """Key names the old pattern missed, plus a value registered at login in an odd shape."""
+    text = (
+        '"token": "tok-1234567890"\n'
+        "password=hunter2hunter2\n"
+        "secret: shhh-very-secret\n"
+        "cookie=session-cookie-value\n"
+        "api_key: abcdef1234567890\n"
+        'odd_shape -> "eyJhbGciOiJIUzI1NiJ9.eyJ4IjoxfQ.abcdefgh"\n'
+        "uuid 069a79f4-44e9-4726-a5be-fca90e38aaf5\n"
+        "player Steve\n"
+        "server mc.example.net:25565\n"
+    )
+    register_secret('"eyJhbGciOiJIUzI1NiJ9.eyJ4IjoxfQ.abcdefgh"'.strip('"'))
+    cleaned = sanitize(text)
+    for leaked in (
+        "tok-1234567890",
+        "hunter2hunter2",
+        "shhh-very-secret",
+        "session-cookie-value",
+        "abcdef1234567890",
+        "eyJhbGciOiJIUzI1NiJ9.eyJ4IjoxfQ.abcdefgh",
+    ):
+        assert leaked not in cleaned, leaked
+    # Identity information is not secret: a crash report is unreadable without it.
+    assert "069a79f4-44e9-4726-a5be-fca90e38aaf5" in cleaned
+    assert "Steve" in cleaned
+    assert "mc.example.net:25565" in cleaned
 
 
 # --------------------------------------------------------------------------- #

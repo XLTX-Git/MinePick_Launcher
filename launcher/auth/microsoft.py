@@ -391,6 +391,12 @@ class MicrosoftSession:
             ) from exc
 
         now = time.time()
+        # A token can end up in a log in a shape no sanitizer pattern predicts; the exact value is
+        # registered so the exported report masks it wherever it appears.
+        from launcher.diagnostics.report import register_secret
+
+        for secret in (ms_access, refresh, mc_token):
+            register_secret(secret)
         return Account(
             id=profile.uuid,
             type="microsoft",

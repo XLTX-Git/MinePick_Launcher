@@ -106,11 +106,14 @@ from launcher.diagnostics.prepare import (
     prepare_logs,
 )
 from launcher.diagnostics.report import (
+    CLUES_FILENAME,
     ENV_FILENAME,
+    INDEX_FILENAME,
     MODS_FILENAME,
     environment_lines,
     export_report,
     mods_lines,
+    register_secret,
     render_lines,
     sanitize,
 )
@@ -138,8 +141,10 @@ __all__ = [
     "ACTION_TYPES",
     "CAUSES",
     "CAUSE_KEYS",
+    "CLUES_FILENAME",
     "CONFIDENCE_CERTAINTY",
     "ENV_FILENAME",
+    "INDEX_FILENAME",
     "KINDS",
     "KIND_CRASH_REPORT",
     "KIND_DEBUG",
@@ -193,6 +198,7 @@ __all__ = [
     "mods_lines",
     "prepare_logs",
     "referenced_keys",
+    "register_secret",
     "render_lines",
     "sanitize",
     "validate_rules",

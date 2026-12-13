@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import zipfile
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
@@ -50,6 +51,10 @@ LAUNCHER_DIR_MASK = "<launcher dir>"
 
 ENV_FILENAME = "环境与启动信息.txt"
 MODS_FILENAME = "模组清单.txt"
+#: First entry of the archive: what it is, when it was captured and what it contains.
+INDEX_FILENAME = "诊断索引.txt"
+#: Second entry: the matched lines, quoted as observations rather than conclusions.
+CLUES_FILENAME = "线索.txt"
 
 _TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
     # "Authorization: Bearer eyJ..." first: the scheme word must not be eaten as a token
@@ -62,6 +67,33 @@ _TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"(?!Bearer\b)([^\s\",}]{4,})"
     ),
 )
+
+#: Keys that hold a credential whatever the surrounding text looks like. The earlier pattern only
+#: knew access/refresh/session/auth/identity, so a log line such as `"token": "…"` walked through.
+_SECRET_KEY_PATTERN = re.compile(
+    r"(?i)(\"?[a-z_]*(?:token|password|passwd|secret|cookie|api[_-]?key|credential)[a-z_]*\"?\s*[:=]\s*\"?)"
+    r"(?!\*\*\*)([^\s\",}]{4,})"
+)
+
+#: Values the launcher actually received this session. A token can be logged in a shape no pattern
+#: predicts; the exact value still has to be masked, so the auth code registers it here.
+_REGISTERED_SECRETS: list[str] = []
+_MAX_REGISTERED_SECRETS = 64
+
+
+def register_secret(value: str | None) -> None:
+    """Remember one credential value so :func:`sanitize` masks it wherever it appears."""
+    if not value or len(value) < 8:
+        return
+    if value not in _REGISTERED_SECRETS:
+        _REGISTERED_SECRETS.append(value)
+        del _REGISTERED_SECRETS[:-_MAX_REGISTERED_SECRETS]
+
+
+def _clear_registered_secrets() -> None:
+    """Test hook: forget the session's values."""
+    _REGISTERED_SECRETS.clear()
+
 
 _PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)([A-Za-z]:\\Users\\)([^\\\s\"']+)"),
@@ -84,6 +116,11 @@ def sanitize(text: str, *, extra_paths: Iterable[Path | str] = ()) -> str:
     if not text:
         return text
     out = str(text)
+    # Exact values first: the generic patterns below only know shapes, and a real token can be logged
+    # in a shape none of them predicts.
+    for secret in sorted(_REGISTERED_SECRETS, key=len, reverse=True):
+        out = out.replace(secret, TOKEN_MASK)
+    out = _SECRET_KEY_PATTERN.sub(lambda match: match.group(1) + TOKEN_MASK, out)
     for pattern in _TOKEN_PATTERNS:
         if pattern.groups == 2:
             out = pattern.sub(lambda match: match.group(1) + TOKEN_MASK, out)
@@ -261,6 +298,63 @@ def _log_body(log: PreparedLog, translate: Translate | None = None) -> str:
     return "\n".join(part for part in (header, note, body) if part)
 
 
+def index_lines(
+    diagnosis: Diagnosis,
+    included: Sequence[tuple[str, PreparedLog]],
+    *,
+    captured_at: float,
+    translate: Translate | None = None,
+) -> list[str]:
+    """The archive's first file: what it is, when it was captured, what it contains, what was found.
+
+    The reader otherwise has to guess all four from file names inside a zip. The summary is the same
+    text the copy button produces, so the archive and the clipboard cannot disagree.
+    """
+    tr = translate or default_translate
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(captured_at))
+    lines = [
+        tr("diagnosis.export.index.title"),
+        tr("diagnosis.export.index.observation"),
+        "",
+        tr("diagnosis.export.index.captured", stamp),
+    ]
+    if diagnosis.exit_code is None:
+        lines.append(tr("diagnosis.export.index.exit_unknown"))
+    else:
+        lines.append(tr("diagnosis.export.index.exit", diagnosis.exit_code))
+    lines.extend(["", tr("diagnosis.export.index.files")])
+    for name, log in included:
+        note = " " + tr("diagnosis.export.windowed", len(log.lines)) if log.truncated else ""
+        lines.append(
+            "· "
+            + tr(
+                "diagnosis.export.index.file",
+                name,
+                _kind_label(log.kind, tr),
+                len(log.lines),
+                note,
+            )
+        )
+    lines.extend(["", tr("diagnosis.export.index.diagnosis"), ""])
+    lines.extend(render_lines(diagnosis, tr, include_title=False))
+    return lines
+
+
+def clues_lines(
+    diagnosis: Diagnosis, *, translate: Translate | None = None
+) -> list[str]:
+    """The matched lines as ``latest.log:128: …``, marked as observation, never as a conclusion."""
+    tr = translate or default_translate
+    lines = [tr("diagnosis.export.clues.title"), tr("diagnosis.export.clues.note"), ""]
+    evidence = diagnosis.primary.evidence
+    if not evidence:
+        lines.append(tr("diagnosis.export.clues.empty"))
+        return lines
+    for item in evidence:
+        lines.append(tr("diagnosis.export.clues.item", item.location, item.line[:300]))
+    return lines
+
+
 def _safe_entry_name(name: str, used: set[str]) -> str:
     cleaned = re.sub(r"[\\/:*?\"<>|]", "_", sanitize(name)).strip() or "log.txt"
     candidate = cleaned
@@ -281,6 +375,7 @@ def export_report(
     translate: Translate | None = None,
     logs: Sequence[PreparedLog] | None = None,
     include_extra: bool = True,
+    captured_at: float | None = None,
 ) -> Path:
     """Write a sanitized zip: selected logs + environment + mod list.
 
@@ -295,8 +390,30 @@ def export_report(
     dest_zip = Path(dest_zip)
     dest_zip.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest_zip.with_name(dest_zip.name + ".tmp")
-    used: set[str] = {ENV_FILENAME.lower(), MODS_FILENAME.lower()}
+    used: set[str] = {
+        ENV_FILENAME.lower(),
+        MODS_FILENAME.lower(),
+        INDEX_FILENAME.lower(),
+        CLUES_FILENAME.lower(),
+    }
+    names = [(log.name, log) for log in selected]
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            INDEX_FILENAME,
+            sanitize(
+                "\n".join(
+                    index_lines(
+                        diagnosis,
+                        names,
+                        captured_at=time.time() if captured_at is None else captured_at,
+                        translate=tr,
+                    )
+                )
+            ),
+        )
+        archive.writestr(
+            CLUES_FILENAME, sanitize("\n".join(clues_lines(diagnosis, translate=tr)))
+        )
         archive.writestr(ENV_FILENAME, sanitize("\n".join(environment_lines(diagnosis.facts, tr))))
         archive.writestr(MODS_FILENAME, sanitize("\n".join(mods_lines(diagnosis.facts, tr))))
         for log in selected:

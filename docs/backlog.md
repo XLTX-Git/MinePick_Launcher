@@ -41,20 +41,6 @@ view help), but most rules still give a single advice sentence.
 
 **Done** high-frequency rules carry two or three ordered steps with values interpolated.
 
-## CR-5 - An export someone can navigate (P3)
-
-**Today** the zip holds the environment file, the mod list and the selected logs. The reader cannot
-tell when it was captured, which files were included, whether a log was truncated, or where the
-launcher saw its evidence.
-
-**Done** an index at the top (capture time, included files with line counts, truncation note, exit
-code) and a clue file quoting the matched lines as `latest.log:128: ...`, explicitly marked as the
-launcher's observation rather than a conclusion.
-
-**Also** hardening the sanitizer: key names `token`, `password`, `secret`, `cookie` currently escape
-the pattern; a registry of the tokens this session actually received would catch values that are
-logged in an unexpected shape; UUIDs, player names and server addresses are untouched.
-
 ## CR-6 - The dialog should show its environment (P4)
 
 **Today** memory, Java, mod count and exit code exist in the facts but appear only in the exported
