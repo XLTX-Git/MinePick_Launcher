@@ -14,14 +14,6 @@ an editable memory value, the Java manager folded into the Game tab, the rail do
 entries to eight, and all twelve published screenshots re-rendered. Full suite and gate green.
 What is left is listed below.
 
-## CR-6 - The dialog should show its environment (P4)
-
-**Today** memory, Java, mod count and exit code exist in the facts but appear only in the exported
-text file.
-
-**Done** a compact environment strip in the dialog, and `diagnosis_zh.png` / `diagnosis_en.png`
-re-rendered once it lands (the identifier is already gone from both).
-
 ## DOC-2 - `status.md` needs a refresh at release time
 
 It is a dated snapshot by design; the commit count and the CI/run numbers in it expire quickly. Update

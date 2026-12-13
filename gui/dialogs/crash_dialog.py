@@ -94,6 +94,11 @@ class CrashDiagnosisDialog:
     def body_label(self) -> QLabel:
         return self._body_label
 
+    @property
+    def environment_label(self) -> QLabel:
+        """The compact Java / heap / mods / exit-code strip above the body."""
+        return self._environment_label
+
     def show(self) -> None:
         # The buttons connect to this object's methods, so it has to outlive the call that created it.
         # It used to be dropped on return (the launch page ignored the return value), the bound slots died
@@ -122,6 +127,24 @@ class CrashDiagnosisDialog:
 
     # ---------- construction ----------
 
+    def _environment_summary(self) -> str:
+        """``Java 17 · 4 GB · 12 mods · exit 1`` - only the facts that are actually known."""
+        facts = self._diagnosis.facts
+        unknown = i18n.tr("diagnosis.fact.unknown")
+        segments: list[str] = []
+        for key, value in (
+            ("diagnosis.fact.java", facts.java_text),
+            ("diagnosis.fact.memory", facts.memory_text),
+            ("diagnosis.fact.mods_count", facts.mods_text),
+            (
+                "diagnosis.fact.exit_code",
+                "" if facts.exit_code is None else str(facts.exit_code),
+            ),
+        ):
+            if value and value != unknown and value != "-":
+                segments.append(f"{i18n.tr(key)} {value}")
+        return " · ".join(segments)
+
     def _severity(self) -> str:
         """Red scrim for launcher-side failures; plain dim for everything else."""
         if self._diagnosis.phase in LAUNCHER_PHASES:
@@ -135,6 +158,19 @@ class CrashDiagnosisDialog:
         self._title_label = QLabel(i18n.tr("diagnosis.dialog.title"))
         self._title_label.setObjectName("title")
         layout.addWidget(self._title_label)
+
+        # The facts the diagnosis used (Java, heap, mods, exit code) lived only in the exported text
+        # file, so the dialog showed a conclusion without the environment it was drawn from. The strip
+        # is one muted line and hides itself when nothing is known.
+        self._environment_label = QLabel(self._environment_summary())
+        self._environment_label.setObjectName("hint")
+        self._environment_label.setWordWrap(True)
+        self._environment_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._environment_label.setAccessibleName(i18n.tr("diagnosis.fact.java"))
+        self._environment_label.setVisible(bool(self._environment_label.text()))
+        layout.addWidget(self._environment_label)
 
         self._body_label = QLabel("\n".join(self._body_lines))
         self._body_label.setObjectName("overlayBody")

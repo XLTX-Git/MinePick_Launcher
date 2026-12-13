@@ -110,6 +110,38 @@ def test_failing_exit_shows_the_diagnosis(app, ws_tmp):
         window.close()
 
 
+def test_the_dialog_shows_the_environment_it_was_drawn_from(app, ws_tmp):
+    """Java, heap, mod count and exit code were only in the exported file; they are on screen now."""
+    game = _game_with_log(ws_tmp, "oom.latest.log")
+    window = QWidget()
+    window.resize(800, 600)
+    window.show()
+    app.processEvents()
+    dialog = None
+    try:
+        context = context_for_launch(
+            version_id="1.20.1",
+            game_dir=game,
+            exit_code=1,
+            started=0.0,
+            memory_gb=4.0,
+            java_major=17,
+        )
+        dialog = diagnose_after_exit(window, context)
+        assert dialog is not None
+        app.processEvents()
+        strip = dialog.environment_label
+        assert strip.text()
+        assert "4 GB" in strip.text()  # the heap the diagnosis reasoned about
+        assert "17" in strip.text()  # the Java it ran on
+        assert "1" in strip.text()  # exit code
+        assert strip is not dialog.body_label
+    finally:
+        if dialog is not None:
+            dialog.close()
+        window.close()
+
+
 def test_a_stale_blur_setting_cannot_turn_the_blur_off(app, ws_tmp, monkeypatch):
     """The "blur dialogs" setting is gone: the backdrop is always the blurred snapshot.
 

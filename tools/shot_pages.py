@@ -1174,6 +1174,8 @@ def _render_dialog_shot(app, window, game_dir: Path, out_dir: Path, prefix: str)
             exit_code=1,
             started=time.time() - 60,
             memory_gb=4.0,
+            # The demo instance is 1.20.1, so the dialog's environment strip can say which Java ran it.
+            java_major=17,
         )
     )
     dialog = CrashDiagnosisDialog(window, diagnosis, log_path=logs / "latest.log")
