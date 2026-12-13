@@ -74,6 +74,9 @@ _EXCEPTION_RE = re.compile(
 )
 _CAUSED_RE = re.compile(r"^\s*Caused by:\s*(?P<rest>.+)$")
 _SUPPRESSED_RE = re.compile(r"^\s*Suppressed:\s*(?P<rest>.+)$")
+#: Trailing ``~[extra.jar:?]`` / ``~[?:1.0]`` annotation on a stack frame line.
+_DROP_MODULE_ANNOTATION_RE = re.compile(r"\s*~\[[^\]]*\]\s*$")
+
 _FRAME_RE = re.compile(r"^\s*at\s+(?P<location>.+?)\s*$")
 _LOCATION_RE = re.compile(r"^(?P<target>.+?)\((?P<source>[^()]*)\)$")
 _MORE_RE = re.compile(r"^\s*\.\.\.\s+\d+\s+more\s*$")
@@ -440,6 +443,10 @@ def _parse_frame(
     mod_index: CrashModIndex,
 ) -> StackFrame | None:
     cleaned = _strip_module_prefix(location.strip())
+    # A crash report appends the source module: "Client.run(Client.java:10) ~[client.jar:?]".
+    # Leaving it on makes the location regex (which ends at the closing bracket of the file) fail,
+    # and every frame of a real crash report used to be dropped because of it.
+    cleaned = _DROP_MODULE_ANNOTATION_RE.sub("", cleaned)
     match = _LOCATION_RE.match(cleaned)
     if match is None:
         return None

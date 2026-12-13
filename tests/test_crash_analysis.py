@@ -624,8 +624,8 @@ def test_missing_dependency_names_the_mod_and_the_dependency(ws_tmp) -> None:
         assert all(value not in ("", "-") for _key, value in action.params)
 
 
-def test_unknown_report_still_carries_evidence_and_a_checked_summary(ws_tmp) -> None:
-    """No rule matches a plain vanilla crash, yet the answer must not read as "nothing was tried"."""
+def test_a_plain_vanilla_npe_gets_a_named_exception_tier(ws_tmp) -> None:
+    """No rule matches a plain vanilla crash, so the general tier names the exception and cites it."""
     from gui import i18n
     from launcher.diagnostics import render_lines
 
@@ -634,10 +634,44 @@ def test_unknown_report_still_carries_evidence_and_a_checked_summary(ws_tmp) -> 
     shutil.copyfile(SAMPLES / "vanilla_crash_report.txt", target)
     diagnosis = diagnose(_context(ws_tmp))
 
-    assert diagnosis.id == UNKNOWN_ID
-    assert diagnosis.primary.evidence, "the exception header and frame are known: cite them"
-    assert "NullPointerException" in diagnosis.primary.evidence[0].line
+    assert diagnosis.id == "null_pointer"
+    assert not diagnosis.primary.fallback
+    assert diagnosis.primary.cause == "diagnosis.crash.null_pointer.cause"
+    assert diagnosis.primary.confidence == "medium"
+    evidence = diagnosis.primary.evidence
+    assert evidence and "NullPointerException" in evidence[0].line
     assert diagnosis.rules_evaluated >= 25
+
+    i18n.set_language("zh_cn")
+    try:
+        text = "\n".join(render_lines(diagnosis, i18n.tr))
+    finally:
+        i18n.set_language("zh_cn")
+    assert i18n.TRANSLATIONS["zh_cn"]["diagnosis.crash.null_pointer.cause"] in text
+    assert i18n.TRANSLATIONS["zh_cn"]["diagnosis.crash.null_pointer.advice"] in text
+    assert "NullPointerException" in text
+
+
+def test_an_unfamiliar_exception_still_carries_evidence_and_a_checked_summary(ws_tmp) -> None:
+    """A shape no tier names keeps the fallback, which must not read as "nothing was tried"."""
+    from gui import i18n
+    from launcher.diagnostics import render_lines
+
+    target = _game(ws_tmp) / "crash-reports" / "crash-2026-09-25_21.18.00-client.txt"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        "---- Minecraft Crash Report ----\n"
+        "Description: Unexpected error\n\n"
+        "java.lang.IllegalArgumentException: something odd\n"
+        "\tat net.minecraft.client.Minecraft.run(Minecraft.java:1000) ~[client.jar:?]\n",
+        encoding="utf-8",
+    )
+    diagnosis = diagnose(_context(ws_tmp))
+
+    assert diagnosis.id == UNKNOWN_ID
+    assert diagnosis.primary.fallback
+    assert diagnosis.primary.evidence, "the exception header and frame are known: cite them"
+    assert "IllegalArgumentException" in diagnosis.primary.evidence[0].line
 
     i18n.set_language("zh_cn")
     try:
@@ -646,7 +680,66 @@ def test_unknown_report_still_carries_evidence_and_a_checked_summary(ws_tmp) -> 
         i18n.set_language("zh_cn")
     assert i18n.TRANSLATIONS["zh_cn"]["diagnosis.section.checked"] in text
     assert str(diagnosis.rules_evaluated) in text
-    assert "NullPointerException" in text
+
+
+def test_a_stack_inside_a_mod_becomes_a_disable_action(ws_tmp) -> None:
+    """The most actionable general answer: the crash runs inside one jar, so offer to disable it."""
+    mods = ws_tmp / "mods"
+    _write_jar(
+        mods / "examplemod-1.0.jar",
+        mod_id="examplemod",
+        name="Example Mod",
+        classes=("com/example/mymod/Entity.class",),
+    )
+    target = _game(ws_tmp) / "crash-reports" / "crash-2026-09-25_21.19.00-client.txt"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        "---- Minecraft Crash Report ----\n"
+        "Description: Ticking entity\n\n"
+        "java.lang.IllegalArgumentException: boom\n"
+        "\tat com.example.mymod.Entity.tick(Entity.java:10) ~[examplemod-1.0.jar:?]\n"
+        "\tat net.minecraft.world.World.tick(World.java:1) ~[client.jar:?]\n",
+        encoding="utf-8",
+    )
+    # Rules first: with the shipped knowledge base this shape is named by a rule. The general tier is
+    # the spare for the crashes no rule knows (and for a knowledge base that failed to load), so the
+    # test runs it with an empty rule set - the same path a broken rules.json takes.
+    diagnosis = diagnose(_context(ws_tmp, mods=mods), rules=())
+
+    assert diagnosis.id == "suspect_mod_from_stack"
+    assert diagnosis.primary.cause == "diagnosis.crash.suspected_mod.stack_cause"
+    assert diagnosis.primary.confidence == "medium"
+    assert diagnosis.primary.evidence
+    assert any(action.kind == "disable_mod" for action in diagnosis.primary.actions)
+    assert any(action.kind == "open_mods" for action in diagnosis.primary.actions)
+
+
+def test_java_and_state_shapes_get_their_own_general_answer(ws_tmp) -> None:
+    """Two more exception shapes the knowledge base has no rule for."""
+    for name, header, expected in (
+        ("state", "java.lang.IllegalStateException: Not bootstrapped", "illegal_state"),
+        (
+            "class-version",
+            (
+                "java.lang.UnsupportedClassVersionError: "
+                "net/minecraft/client/main/Main has been compiled by a more recent version "
+                "(class file version 65.0)"
+            ),
+            "java_class_version",  # a rule already owns this shape; the general tier is the spare
+        ),
+    ):
+        target = _game(ws_tmp) / "crash-reports" / f"crash-{name}.txt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            "---- Minecraft Crash Report ----\n"
+            "Description: Unexpected error\n\n"
+            f"{header}\n"
+            "\tat net.minecraft.client.Minecraft.run(Minecraft.java:1000) ~[client.jar:?]\n",
+            encoding="utf-8",
+        )
+        diagnosis = diagnose(_context(ws_tmp))
+        assert diagnosis.id == expected, name
+        assert not diagnosis.primary.fallback, name
 
 
 def test_no_identifier_is_rendered_anywhere(ws_tmp) -> None:

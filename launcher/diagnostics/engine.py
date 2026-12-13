@@ -340,6 +340,152 @@ def _merge(hits: list[_Hit], facts: EnvironmentFacts) -> tuple[Finding, ...]:
     return tuple(findings)
 
 
+# --------------------------------------------------------------------------- #
+# The general tier: shapes the knowledge base does not name
+# --------------------------------------------------------------------------- #
+# A vanilla crash report names its exception but no rule matches a plain Java exception, so the answer
+# used to be "unknown" even though the report said exactly what happened. These patterns read the
+# exception shape and its message; they run only when no rule matched, so a specific rule always wins.
+
+@dataclass(frozen=True)
+class _GeneralPattern:
+    """One exception shape: what it means and what to do about it."""
+
+    id: str
+    cause: str
+    advice: tuple[AdviceItem, ...]
+    exception_kinds: tuple[str, ...] = ()
+    markers: tuple[str, ...] = ()
+    confidence: str = "medium"
+
+
+GENERAL_PATTERNS: tuple[_GeneralPattern, ...] = (
+    _GeneralPattern(
+        "null_pointer",
+        "diagnosis.crash.null_pointer.cause",
+        (("diagnosis.crash.null_pointer.advice", ()),),
+        exception_kinds=("NullPointerException",),
+    ),
+    _GeneralPattern(
+        "illegal_state",
+        "diagnosis.crash.java_state.cause",
+        (("diagnosis.crash.java_state.advice", ()),),
+        exception_kinds=("IllegalStateException",),
+    ),
+    _GeneralPattern(
+        "mod_init",
+        "diagnosis.crash.mod_init.cause",
+        (("diagnosis.crash.mod_init.advice", ()),),
+        exception_kinds=(
+            "ExceptionInInitializerError",
+            "NoClassDefFoundError",
+            "ClassNotFoundException",
+        ),
+    ),
+    _GeneralPattern(
+        "java_version",
+        "diagnosis.crash.java_required.cause",
+        (("diagnosis.crash.java_required.advice", ()),),
+        exception_kinds=("UnsupportedClassVersionError",),
+        markers=("class file version",),
+    ),
+    _GeneralPattern(
+        "graphics",
+        "diagnosis.crash.opengl.cause",
+        (("diagnosis.crash.opengl.advice", ()),),
+        markers=(
+            "Pixel format not accelerated",
+            "GLFW error",
+            "EXCEPTION_ACCESS_VIOLATION",
+            "OpenGL",
+        ),
+    ),
+)
+
+
+def _matching_general_pattern(stack: CrashStack) -> _GeneralPattern | None:
+    """The pattern naming this exception, or ``None`` when its shape is unfamiliar."""
+    root = stack.root_exception
+    if root is None:
+        return None
+    text = f"{root.kind}: {root.message}"
+    lowered = text.lower()
+    for pattern in GENERAL_PATTERNS:
+        if any(kind in root.kind for kind in pattern.exception_kinds):
+            return pattern
+        if any(marker.lower() in lowered for marker in pattern.markers):
+            return pattern
+    return None
+
+
+def _general_findings(
+    stack: CrashStack, facts: EnvironmentFacts
+) -> tuple[Finding, ...]:
+    """Candidates derived from the stack itself, when no rule could name the crash.
+
+    Two independent questions: does the stack run inside a mod (the most actionable answer), and does
+    the exception's own shape say what kind of failure it is? Both may apply; the mod answer is ranked
+    first because disabling one jar is something the reader can do immediately.
+    """
+    findings: list[Finding] = []
+    suspect = facts.suspect_name
+    suspect_file = facts.suspect_file
+    if suspect and suspect != "-":
+        frames = [frame for frame in stack.mod_frames if not suspect_file or frame.mod_file == suspect_file]
+        evidence = tuple(
+            Evidence(
+                log_name=frame.log_name,
+                log_kind="game",
+                line=frame.describe(),
+                matched="frame",
+                line_number=frame.log_line,
+            )
+            for frame in (frames or list(stack.mod_frames))[:MAX_EVIDENCE_LINES]
+        )
+        actions: list[ResolvedAction] = []
+        if suspect_file and suspect_file != "-":
+            actions.append(ResolvedAction(kind="disable_mod", params=(("mod", suspect_file),)))
+        actions.append(ResolvedAction(kind="open_mods"))
+        findings.append(
+            Finding(
+                id="suspect_mod_from_stack",
+                phase="fatal",
+                confidence="medium",
+                cause="diagnosis.crash.suspected_mod.stack_cause",
+                advice=(("diagnosis.crash.suspected_mod.stack_advice", (suspect,)),),
+                evidence=evidence,
+                ids=("suspect_mod_from_stack",),
+                order=0,
+                actions=tuple(actions),
+            )
+        )
+    pattern = _matching_general_pattern(stack)
+    root = stack.root_exception
+    if pattern is not None and root is not None:
+        header = f"{root.kind}: {root.message}" if root.message else root.kind
+        findings.append(
+            Finding(
+                id=pattern.id,
+                phase="fatal",
+                confidence=pattern.confidence,
+                cause=pattern.cause,
+                advice=pattern.advice,
+                evidence=(
+                    Evidence(
+                        log_name=root.log_name,
+                        log_kind="game",
+                        line=header[:400],
+                        matched=root.kind,
+                        line_number=root.log_line,
+                    ),
+                ),
+                ids=(pattern.id,),
+                order=1,
+            )
+        )
+    return tuple(findings)
+
+
 def _fallback(
     *,
     analysable: bool,
@@ -489,6 +635,10 @@ def diagnose(
     hits = _run_ladder(resolved_rules, log_set.matching_logs())
     findings = _merge(hits, resolved_facts)
     analysable = bool(real_logs)
+    if not findings and resolved_stack.exceptions:
+        # No rule matched, but the stack itself may still name the failure: a mod frame, or an
+        # exception shape the patterns know. Only when that finds nothing does "unknown" stand.
+        findings = _general_findings(resolved_stack, resolved_facts)
     if not findings:
         findings = (
             _fallback(

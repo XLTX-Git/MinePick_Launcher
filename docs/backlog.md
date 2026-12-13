@@ -34,15 +34,6 @@ Scope is UI-1 plus UI-2 and nothing else. Crash-report work (CR-*) and the relea
 the navigation tests that walk `NAV_KEYS` assert on a list that shrinks from nine to eight; the twenty
 re-rendered pictures must match the new sidebar or the README contradicts the build.
 
-## CR-3 - Cover crashes no rule recognises (P1)
-
-**Today** a complete vanilla crash report (`tests/data/crash_samples/vanilla_crash_report.txt`) falls
-through to "unknown": every rule matches a specific signature, and nothing handles a plain exception.
-
-**Done** a general tier: stack frames inside `mods/<jar>` produce a medium-confidence "suspect mod"
-finding; vanilla `NullPointerException` / render / state exceptions get their own advice. The dialog
-also surfaces up to two secondary candidates instead of one winner.
-
 ## CR-4 - Advice that can be followed (P2)
 
 **Today** the dialog can run an action button (set memory, disable the mod, open the mods folder,

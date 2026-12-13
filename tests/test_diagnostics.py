@@ -93,7 +93,7 @@ GOLDEN_CASES = [
     (
         "vanilla_crash_report.txt",
         CRASH_DIR + "crash-2026-09-25_21.14.11-client.txt",
-        UNKNOWN_ID,
+        "null_pointer",  # the general tier names the exception; no rule matches a plain NPE
     ),
     (
         "empty_report.txt",
@@ -444,11 +444,31 @@ def test_nothing_analysable_is_0001(ws_tmp) -> None:
     assert diagnosis.primary.cause == "diagnosis.nothing.cause"
 
 
-def test_nothing_matched_is_0000(ws_tmp) -> None:
+def test_a_plain_npe_is_named_by_the_general_tier(ws_tmp) -> None:
+    """No rule matches a vanilla NPE, but the general tier still says what happened."""
     _place(ws_tmp, "vanilla_crash_report.txt", "crash-reports/crash-2026-09-25_21.14.11-client.txt")
+    diagnosis = diagnose(_context(ws_tmp))
+    assert diagnosis.id == "null_pointer"
+    assert diagnosis.analysable
+    assert not diagnosis.primary.fallback
+    assert diagnosis.primary.cause == "diagnosis.crash.null_pointer.cause"
+    assert diagnosis.primary.evidence
+
+
+def test_a_shape_no_tier_names_is_still_unknown(ws_tmp) -> None:
+    report = ws_tmp / "game" / "crash-reports" / "crash-2026-09-25_21.18.00-client.txt"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(
+        "---- Minecraft Crash Report ----\n"
+        "Description: Unexpected error\n\n"
+        "java.lang.IllegalArgumentException: something odd\n"
+        "\tat net.minecraft.client.Minecraft.run(Minecraft.java:1000) ~[client.jar:?]\n",
+        encoding="utf-8",
+    )
     diagnosis = diagnose(_context(ws_tmp))
     assert diagnosis.id == UNKNOWN_ID
     assert diagnosis.analysable
+    assert diagnosis.primary.fallback
     assert diagnosis.primary.cause == "diagnosis.unknown.cause"
 
 
