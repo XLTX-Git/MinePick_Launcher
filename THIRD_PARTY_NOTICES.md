@@ -128,8 +128,8 @@ The names and logos of the mod loaders (Fabric, Forge, NeoForge, Quilt) belong t
 ## Inspiration and community / 灵感与社区
 
 - **Plain Craft Launcher 2 (PCL2)**
-  - the inspiration for the information architecture of this launcher's about/update pages. The technology stacks differ (C#/WPF versus Python/PySide6); this project is independently implemented and contains none of the upstream source code.
-  - 本项目的「关于 / 更新」页面信息架构参考了它。技术栈不同（C#/WPF 与 Python/PySide6），本项目完全独立实现，未包含上游源代码。
+  - the inspiration for the information architecture of this launcher's about/update pages. The technology stacks differ (C#/WPF versus Python/PySide6); this project is independently implemented and contains none of the upstream source code. The application icon's pickaxe shape is based on PCL's loading-screen pickaxe; this project is not affiliated with PCL.
+  - 本项目的「关于 / 更新」页面信息架构参考了它。技术栈不同（C#/WPF 与 Python/PySide6），本项目完全独立实现，未包含上游源代码。 应用图标的镐子造型参考了 PCL 加载界面的镐子，与 PCL 官方无关。
   - <https://github.com/Meloong-Git/PCL>
 - **PCL Community Edition (PCL CE)**
   - the community edition; this project's interface took its cues from it. The technology stacks differ (C#/WPF versus Python/PySide6); this project is independently implemented and contains none of the upstream source code.

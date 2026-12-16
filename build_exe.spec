@@ -103,7 +103,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
-    icon="gui/resources/icon.ico",  # 由 icon.svg 渲染生成（钻石镐+齿轮）
+    icon="gui/resources/icon.ico",  # 7 档 PNG 条目，由 icon.png 缩放生成
     # Only under PyInstaller: the tests exec this spec to read ``datas``, where SPECPATH does not exist.
     version=_windows_version_file() if "SPECPATH" in globals() else None,
 )
