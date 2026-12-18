@@ -1029,6 +1029,9 @@ class VersionsPage(QWidget):
         self._pending_instance_id = ""
         self._pending_display_name = ""
         self._installing_version_id = ""
+        # The instance this install is creating, kept for the post-install feel inheritance.
+        self._installing_instance = ""
+        self._installing_failed = False
         self._installing_row: _VersionRow | None = None
         self._probe_generation = 0
         self._list_scroll = 0
@@ -1208,6 +1211,9 @@ class VersionsPage(QWidget):
         self._fetch_started = False
         self._refresh_installed()
         self._sync_actions(None)  # an empty list has nothing to act on: hide the four buttons
+        # The frozen install flow reports completion through this signal; the hook reads the
+        # instance id stashed by install_version_id and carries the configured feel over.
+        self.versions_changed.connect(self._inherit_feel_after_install)
 
     def showEvent(self, event) -> None:
         """Fetch the manifest on first show instead of at construction (lazy page data)."""
@@ -2266,6 +2272,7 @@ class VersionsPage(QWidget):
                 runtime_dir=paths.launcher_dir() / "runtime",
                 target_id=None if loader is not None else instance_id,
             )
+            self._installing_failed = bool(result.failed)
             profile_id = None
             if loader is not None:
                 from launcher.mods import ModsError, install_loader, list_loader_versions
@@ -2296,6 +2303,7 @@ class VersionsPage(QWidget):
                 )
             return result, profile_id
 
+        self._installing_instance = instance_id
         run_in_background(
             do_install,
             bridge,
@@ -2457,3 +2465,32 @@ class VersionsPage(QWidget):
         text = tr("versions.msg.install_fail", message)
         set_app_status(self, text, "error")
         show_fatal(self, text)  # fatal error dialog
+
+    def _inherit_feel_after_install(self) -> None:
+        """Carry the configured feel into the instance a finished install created.
+
+        The download reporting flow is frozen by tests (its AST must not change), so this hangs
+        off the ``versions_changed`` signal that flow already emits. The instance id was stashed
+        by ``install_version_id`` before the worker started.
+        """
+        instance_id = getattr(self, "_installing_instance", "")
+        self._installing_instance = ""
+        failed = bool(getattr(self, "_installing_failed", False))
+        self._installing_failed = False
+        if not instance_id:
+            return
+        from launcher.launch import feel
+
+        try:
+            feel_result = feel.inherit_for_new_instance(instance_id)
+        except Exception:  # noqa: BLE001 - feel inheritance must never turn an install into a failure
+            _log.warning(
+                "versions: could not inherit the feel settings for %s", instance_id, exc_info=True
+            )
+            return
+        # A partial download keeps its own "N files missing" message; only a clean install reports
+        # what it brought over.
+        if feel_result.ok and not failed:
+            set_app_status(
+                self, tr("versions.msg.feel_inherited", feel_result.source_id, feel_result.total)
+            )

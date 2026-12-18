@@ -252,6 +252,17 @@ class LauncherConfig(BaseModel):
         default=True,
         description="Default isolation policy for new instances: each instance keeps its own saves/mods/config under versions/<id>/ (an instance can override this)",
     )
+    new_instance_feel_mode: str = Field(
+        default="none",
+        description=(
+            "Hands-on feel inheritance for new instances: 'none' (default), 'last' (the most "
+            "recently played instance) or 'instance' (new_instance_feel_source)"
+        ),
+    )
+    new_instance_feel_source: str = Field(
+        default="",
+        description="Instance id that new instances inherit their feel from when the mode is 'instance'",
+    )
     auto_crash_analysis: bool = Field(
         default=True,
         description="Analyse the logs automatically when a launch fails or the game crashes, and show the diagnosis dialog",
@@ -450,6 +461,18 @@ class LauncherConfig(BaseModel):
             "Invalid download source %r; falling back to %r", value, DOWNLOAD_SOURCE_DEFAULT
         )
         return DOWNLOAD_SOURCE_DEFAULT
+
+    @field_validator("new_instance_feel_mode", mode="before")
+    @classmethod
+    def _normalize_new_instance_feel_mode(cls, value: object) -> str:
+        """Keep hand-edited configs loadable: an unknown feel mode means "do not inherit"."""
+        normalized = value.strip().lower() if isinstance(value, str) else value
+        if normalized in ("none", "last", "instance"):
+            return str(normalized)
+        logging.getLogger(__name__).warning(
+            "Invalid new_instance_feel_mode %r; falling back to 'none'", value
+        )
+        return "none"
 
     @field_validator("terracotta_mirror", mode="before")
     @classmethod

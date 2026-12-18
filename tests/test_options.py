@@ -161,3 +161,57 @@ def test_language_write_uses_the_same_option_writer(ws_tmp):
     assert path.with_name(path.name + ".bak").read_text(encoding="utf-8") == (
         "fov:70\nlang:en_us\n"
     )
+
+
+def test_apply_options_updates_several_keys_in_place_and_appends_the_rest(ws_tmp):
+    from launcher.launch.options import apply_options
+
+    path = ws_tmp / "options.txt"
+    path.write_text("version:3700\nfov:70\nkey: 1\nmouseSensitivity:0.5\n", encoding="utf-8")
+    result = apply_options(
+        path, {"fov": "0.25", "key": "2", "mouseSensitivity": "0.5", "bobView": "false"}
+    )
+    assert result is OptionWriteResult.WRITTEN
+    assert path.read_text(encoding="utf-8") == (
+        "version:3700\nfov:0.25\nkey: 2\nmouseSensitivity:0.5\nbobView:false\n"
+    )
+    # One backup, holding the whole pre-write file.
+    assert path.with_name(path.name + ".bak").read_text(encoding="utf-8") == (
+        "version:3700\nfov:70\nkey: 1\nmouseSensitivity:0.5\n"
+    )
+
+
+def test_apply_options_rewrites_every_duplicate_of_a_key(ws_tmp):
+    from launcher.launch.options import apply_options
+
+    path = ws_tmp / "options.txt"
+    path.write_text("fov:70\ngamma:0.5\nfov:60\n", encoding="utf-8")
+    assert apply_options(path, {"fov": "0.25"}) is OptionWriteResult.WRITTEN
+    assert path.read_text(encoding="utf-8") == "fov:0.25\ngamma:0.5\nfov:0.25\n"
+
+
+def test_apply_options_no_op_cases_do_not_touch_the_file(ws_tmp):
+    from launcher.launch.options import apply_options
+
+    path = ws_tmp / "options.txt"
+    assert apply_options(path, {}) is OptionWriteResult.UNCHANGED
+    assert not path.exists()
+    path.write_text("fov:0.25\n", encoding="utf-8")
+    assert apply_options(path, {"fov": "0.25"}) is OptionWriteResult.UNCHANGED
+    assert not path.with_name(path.name + ".bak").exists()
+
+
+def test_apply_options_rejects_newlines_and_reports_a_read_only_file(ws_tmp):
+    from launcher.launch.options import apply_options
+
+    path = ws_tmp / "options.txt"
+    assert apply_options(path, {"bad\nkey": "1"}) is OptionWriteResult.FAILED
+    assert apply_options(path, {"fov": "bad\nvalue"}) is OptionWriteResult.FAILED
+    assert not path.exists()
+    path.write_text("fov:70\n", encoding="utf-8")
+    path.chmod(0o444)
+    try:
+        assert apply_options(path, {"fov": "0.25"}) is OptionWriteResult.FAILED
+        assert path.read_text(encoding="utf-8") == "fov:70\n"
+    finally:
+        path.chmod(0o666)

@@ -2352,6 +2352,50 @@ def _diagnosis_payload(instance_id, game_dir, instance, resolved) -> _DiagnosisP
     )
 
 
+class _FeelChooserDialog(inwindow_dialog.InWindowDialog):
+    """Pick the instance whose hands-on feel this instance should inherit.
+
+    A card over the window, like the crash and icon dialogs: the launcher's own frame, a real
+    keyboard trap, and no system list dialog that could fall behind the window.
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        choices: list[tuple[str, str]],
+        current: str = "",
+    ) -> None:
+        super().__init__(
+            parent, title=tr("instances.detail.feel.pick_title"), severity="question"
+        )
+        self.add_body(tr("instances.detail.feel.pick_hint"))
+        self.list_widget = QListWidget()
+        self.list_widget.setObjectName("feelPickerList")
+        self.list_widget.setAccessibleName(tr("instances.detail.feel.pick_title"))
+        self.list_widget.setMinimumHeight(200)
+        for instance_id, label in choices:
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, instance_id)
+            self.list_widget.addItem(item)
+            if instance_id == current:
+                self.list_widget.setCurrentItem(item)
+        self._card_layout.addWidget(self.list_widget)
+        self.add_buttons(
+            [
+                (tr("dialog.cancel"), inwindow_dialog.Outcome.REJECTED),
+                (tr("dialog.ok"), inwindow_dialog.Outcome.ACCEPTED),
+            ],
+            inwindow_dialog.Outcome.ACCEPTED,
+        )
+
+    def chosen_id(self) -> str:
+        item = self.list_widget.currentItem()
+        if item is None:
+            return ""
+        return str(item.data(Qt.ItemDataRole.UserRole) or "")
+
+
 class InstanceDetail(QWidget):
     """Right-hand column of the instances page: everything about one instance."""
 
@@ -4398,7 +4442,32 @@ class InstanceDetail(QWidget):
         self.server_edit.setPlaceholderText(tr("launch.server.placeholder"))
         self.server_edit.setAccessibleName(tr("launch.server"))
 
+        # Feel inheritance, per instance: source label + pick (which syncs once right away) + sync.
+        self.feel_label = QLabel("")
+        self.feel_label.setObjectName("hint")
+        self.feel_label.setWordWrap(True)
+        self.feel_pick_button = QPushButton(tr("instances.detail.feel.pick"))
+        self.feel_pick_button.setObjectName("secondaryButton")
+        self.feel_sync_button = QPushButton(tr("instances.detail.feel.sync"))
+        self.feel_sync_button.setObjectName("secondaryButton")
+        self.feel_hint = QLabel(tr("instances.detail.feel.hint"))
+        self.feel_hint.setObjectName("hint")
+        self.feel_hint.setWordWrap(True)
+        feel_buttons = QHBoxLayout()
+        feel_buttons.setContentsMargins(0, 0, 0, 0)
+        feel_buttons.setSpacing(6)
+        feel_buttons.addWidget(self.feel_label, 1)
+        feel_buttons.addWidget(self.feel_pick_button)
+        feel_buttons.addWidget(self.feel_sync_button)
+        feel_box = QWidget()
+        feel_layout = QVBoxLayout(feel_box)
+        feel_layout.setContentsMargins(0, 0, 0, 0)
+        feel_layout.setSpacing(4)
+        feel_layout.addLayout(feel_buttons)
+        feel_layout.addWidget(self.feel_hint)
+
         form.addRow(tr("instances.detail.row.isolation"), self.isolation_combo)
+        form.addRow(tr("instances.detail.row.feel"), feel_box)
         form.addRow(tr("instances.detail.row.java"), java_box)
         form.addRow(
             tr("instances.detail.row.memory") + tr("unit.gb.label"), memory_box
@@ -4445,6 +4514,8 @@ class InstanceDetail(QWidget):
         self.memory_follow_check.toggled.connect(self._on_memory_follow_toggled)
         self.isolation_combo.currentIndexChanged.connect(self._on_isolation_changed)
         self.java_browse_button.clicked.connect(self._browse_java)
+        self.feel_pick_button.clicked.connect(self._pick_feel_source)
+        self.feel_sync_button.clicked.connect(self._sync_feel)
         self.settings_save_button.clicked.connect(self._save_settings)
         self.settings_reset_button.clicked.connect(self._reset_settings)
         self._on_java_follow_toggled(True)
@@ -6185,6 +6256,7 @@ class InstanceDetail(QWidget):
         self._on_java_follow_toggled(self.java_follow_check.isChecked())
         self._on_memory_follow_toggled(self.memory_follow_check.isChecked())
         self._sync_server_label_width()
+        self._update_feel_row()
 
     def _sync_server_label_width(self) -> None:
         """Size the direct-connect label in the font that is actually painted.
@@ -7590,6 +7662,96 @@ class InstanceDetail(QWidget):
         self.reload()
         self.changed.emit()
         set_app_status(self, tr("instances.detail.settings.reset.done", instance_id))
+
+    # ---------- feel inheritance ----------
+
+    def _feel_is_isolated(self) -> bool:
+        return bool(self.resolved.isolated) if self.resolved is not None else True
+
+    def _update_feel_row(self) -> None:
+        if self.instance is None:
+            return
+        isolated = self._feel_is_isolated()
+        source = self.instance.feel_from
+        if not isolated:
+            self.feel_label.setText(tr("instances.detail.feel.not_isolated"))
+        elif source:
+            try:
+                name = get_instance(source, self.game_dir).name
+            except Exception:  # noqa: BLE001 - a deleted source is shown as missing
+                name = ""
+            self.feel_label.setText(
+                tr("instances.detail.feel.from", name) if name else tr("settings.feel.missing")
+            )
+        else:
+            self.feel_label.setText(tr("instances.detail.feel.none"))
+        self.feel_pick_button.setEnabled(isolated)
+        self.feel_sync_button.setEnabled(isolated and bool(source))
+
+    def _pick_feel_source(self) -> None:
+        """Pick a source instance in a list, then sync its feel into this instance once."""
+        if self.instance is None:
+            return
+        from launcher.launch import feel
+
+        sources = feel.feel_sources(game_dir=self.game_dir, exclude=self.instance_id)
+        usable = [source for source in sources if source.available]
+        if not usable:
+            set_app_status(self, tr("instances.detail.feel.nothing"), "warning")
+            return
+        labels = [
+            " · ".join(
+                [
+                    source.name,
+                    source.version_id,
+                    tr("settings.feel.pick.items", source.feel_count),
+                ]
+            )
+            for source in usable
+        ]
+        dialog = _FeelChooserDialog(
+            self,
+            choices=[(source.instance_id, label) for source, label in zip(usable, labels)],
+            current=self.instance.feel_from,
+        )
+        if dialog.ask() is not inwindow_dialog.Outcome.ACCEPTED:
+            return
+        source_id = dialog.chosen_id()
+        if not source_id:
+            return
+        self._report_feel_result(
+            feel.apply_feel(source_id, self.instance_id, game_dir=self.game_dir)
+        )
+
+    def _sync_feel(self) -> None:
+        if self.instance is None:
+            return
+        from launcher.launch import feel
+
+        result = feel.sync_instance_feel(self.instance_id, game_dir=self.game_dir)
+        if result.reason == "no_source":
+            set_app_status(self, tr("instances.detail.feel.no_source"), "warning")
+            return
+        self._report_feel_result(result)
+
+    def _report_feel_result(self, result) -> None:
+        if result.ok:
+            try:
+                update_instance(self.instance_id, game_dir=self.game_dir, feel_from=result.source_id)
+            except InstancesError:
+                pass
+            self.reload()
+            self.changed.emit()
+            set_app_status(self, tr("instances.detail.feel.synced", result.source_id, result.total))
+            return
+        if result.reason == "not_isolated":
+            set_app_status(self, tr("instances.detail.feel.not_isolated"), "warning")
+        elif result.reason == "nothing":
+            set_app_status(self, tr("instances.detail.feel.nothing"), "warning")
+        elif result.reason == "missing":
+            set_app_status(self, tr("settings.feel.missing"), "warning")
+        else:
+            set_app_status(self, tr("instances.detail.feel.failed"), "error")
 
     def _selected_row(self, list_widget: _ContentList, rows: list[_ContentRow]) -> _ContentRow | None:
         """The card the keyboard or the mouse selected, or None when nothing is selected.

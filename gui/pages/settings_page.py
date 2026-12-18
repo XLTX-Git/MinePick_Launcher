@@ -40,12 +40,14 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSlider,
+    QStackedWidget,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from gui import i18n, inwindow_dialog
+from gui.pages.feel_picker import FeelSourcePickerPage
 from gui.pages.java_page import JavaRuntimeSection
 from gui.theme import (
     DEFAULT_ACCENTS,
@@ -520,6 +522,38 @@ class SettingsPage(QWidget):
         self.font_combo.setToolTip(tr("settings.font"))
         self._fill_font_combo(self._placeholder_font_families())
 
+        # 新实例默认手感（设置 › 游戏）：模式三选一；选「继承指定实例」时设置页内部切到来源实例选择页
+        # （gui/pages/feel_picker.py），不在这里再套一层下拉。选了来源之后这一行显示「继承自「…」」
+        # 加上 更换 / 清除 两个动作。
+        self.feel_combo = QComboBox()
+        self.feel_combo.setAccessibleName(tr("settings.feel"))
+        self.feel_combo.addItem(tr("settings.feel.none"), "none")
+        self.feel_combo.addItem(tr("settings.feel.last"), "last")
+        self.feel_combo.addItem(tr("settings.feel.instance"), "instance")
+        self.feel_source_label = QLabel("")
+        self.feel_source_label.setObjectName("hint")
+        self.feel_source_label.setWordWrap(True)
+        self.feel_change_button = QPushButton(tr("settings.feel.change"))
+        self.feel_change_button.setObjectName("secondaryButton")
+        self.feel_clear_button = QPushButton(tr("settings.feel.clear"))
+        self.feel_clear_button.setObjectName("secondaryButton")
+        self.feel_source_row = QWidget()
+        feel_source_layout = QHBoxLayout(self.feel_source_row)
+        feel_source_layout.setContentsMargins(0, 0, 0, 0)
+        feel_source_layout.setSpacing(ROW_SPACING)
+        feel_source_layout.addWidget(self.feel_source_label, 1)
+        feel_source_layout.addWidget(self.feel_change_button)
+        feel_source_layout.addWidget(self.feel_clear_button)
+        self.feel_box = QWidget()
+        feel_layout = QVBoxLayout(self.feel_box)
+        feel_layout.setContentsMargins(0, 0, 0, 0)
+        feel_layout.setSpacing(4)
+        feel_layout.addWidget(self.feel_combo)
+        feel_layout.addWidget(self.feel_source_row)
+        feel_layout.addWidget(_hint_label(tr("settings.feel.hint")))
+        self._feel_mode = "none"
+        self._feel_source = ""
+
         # Four grouped forms, one per settings tab. Every form keeps the same label column and row
         # pitch (see _apply_form_metrics), so the pages read as one column that is simply split up.
         appearance_form = self._new_form()
@@ -550,6 +584,7 @@ class SettingsPage(QWidget):
         # 版本隔离 sits with the game folder, not after the accessibility group: both answer "where do
         # an instance's files go", and under 无障碍 it read as one of that group's options.
         game_form.addRow(self.isolation_row)
+        game_form.addRow(tr("settings.feel"), self.feel_box)
         game_form.addRow(_row_label(java_label, java_hint), java_box)
         game_form.addRow(tr("settings.memory") + tr("unit.gb.label"), self.memory_box)
         game_form.addRow(_row_label("", memory_auto_hint), self.memory_auto_check)
@@ -668,10 +703,19 @@ class SettingsPage(QWidget):
         card_layout.setSpacing(0)
         card_layout.addWidget(self.tabs)
 
+        # 设置页自己的第二层：0 = 设置卡片（tabs），1 = 选择来源实例页。导航还停在「设置」上，返回时
+        # 原来的 tab 与滚动位置都还在，不需要动主窗口的页面栈或 NAV_KEYS。
+        self.feel_picker = FeelSourcePickerPage(self)
+        self.feel_picker.chosen.connect(self._on_feel_picked)
+        self.feel_picker.cancelled.connect(self._close_feel_picker)
+        self._settings_stack = QStackedWidget(self)
+        self._settings_stack.addWidget(card)
+        self._settings_stack.addWidget(self.feel_picker)
+
         outer = QVBoxLayout(self)
         style_page_layout(outer)
         add_page_top_inset(outer)
-        outer.addWidget(card)
+        outer.addWidget(self._settings_stack)
 
         self.browse_java.clicked.connect(self._browse_java)
         self.encrypt_button.clicked.connect(self._change_password)
@@ -684,6 +728,9 @@ class SettingsPage(QWidget):
         self.memory_value_spin.valueChanged.connect(self._on_memory_value_edited)
         self._connect_autosave()
         self._start_font_fill()
+        self.feel_combo.currentIndexChanged.connect(self._on_feel_mode_changed)
+        self.feel_change_button.clicked.connect(self._open_feel_picker)
+        self.feel_clear_button.clicked.connect(self._clear_feel_source)
 
     def _new_form(self) -> QFormLayout:
         """One tab's form: the shared metrics from ``style_form`` plus the 38px row pitch."""
@@ -964,6 +1011,17 @@ class SettingsPage(QWidget):
         self._update_encrypt_button()
         index = self.language_combo.findData(cfg.game_language)
         self.language_combo.setCurrentIndex(max(index, 0))
+        self._feel_mode = cfg.new_instance_feel_mode or "none"
+        self._feel_source = (cfg.new_instance_feel_source or "").strip()
+        if self._feel_mode not in ("none", "last", "instance"):
+            self._feel_mode = "none"
+        if self._feel_mode != "instance":
+            self._feel_source = ""
+        self.feel_combo.blockSignals(True)
+        feel_index = self.feel_combo.findData(self._feel_mode)
+        self.feel_combo.setCurrentIndex(max(feel_index, 0))
+        self.feel_combo.blockSignals(False)
+        self._update_feel_row()
         index2 = self.ui_language_combo.findData(cfg.ui_language)
         self.ui_language_combo.setCurrentIndex(max(index2, 0))
         self.online_identity_check.setChecked(self._read_online_identity())
@@ -1131,6 +1189,10 @@ class SettingsPage(QWidget):
         cfg.max_concurrent_downloads = self.concurrency_spin.value()
         cfg.download_segments = self.download_segments_spin.value()
         cfg.default_isolation = bool(self.isolation_combo.currentData())
+        cfg.new_instance_feel_mode = self._feel_mode
+        cfg.new_instance_feel_source = (
+            self._feel_source if self._feel_mode == "instance" else ""
+        )
         cfg.demo_mode = self.demo_check.isChecked()
         cfg.after_launch_behavior = self.after_launch_combo.currentData() or "keep"
         cfg.trim_memory_on_launch = self.trim_memory_check.isChecked()
@@ -1192,6 +1254,76 @@ class SettingsPage(QWidget):
             else tr("settings.autosave"),
         )
         self.settings_changed.emit()
+
+    # -- 新实例默认手感 ---------------------------------------------------------------------------
+
+    def _open_feel_picker(self) -> None:
+        """进入设置页内部的「选择来源实例」页（设置 › 游戏 › 新实例默认手感）。"""
+        self.feel_picker.open(exclude="")
+        self._settings_stack.setCurrentWidget(self.feel_picker)
+
+    def _close_feel_picker(self) -> None:
+        """返回设置卡片；如果刚才是从下拉选了「继承指定实例」进来的，把下拉还原成真实值。"""
+        self._settings_stack.setCurrentIndex(0)
+        self.feel_combo.blockSignals(True)
+        index = self.feel_combo.findData(self._feel_mode)
+        self.feel_combo.setCurrentIndex(max(index, 0))
+        self.feel_combo.blockSignals(False)
+        self._update_feel_row()
+
+    def _on_feel_mode_changed(self, index: int) -> None:
+        mode = self.feel_combo.itemData(index) or "none"
+        if mode == "instance":
+            # 只是「要去选一个」，不是已选好；选完之前不写配置。
+            if self._feel_mode == "instance" and self._feel_source:
+                return
+            self._open_feel_picker()
+            return
+        if mode == self._feel_mode:
+            return
+        self._feel_mode = mode
+        self._feel_source = ""
+        self._update_feel_row()
+        self.save()
+
+    def _on_feel_picked(self, instance_id: str) -> None:
+        self._feel_mode = "instance"
+        self._feel_source = instance_id
+        self._settings_stack.setCurrentIndex(0)
+        self.feel_combo.blockSignals(True)
+        index = self.feel_combo.findData("instance")
+        self.feel_combo.setCurrentIndex(max(index, 0))
+        self.feel_combo.blockSignals(False)
+        self._update_feel_row()
+        self.save()
+
+    def _clear_feel_source(self) -> None:
+        self._feel_mode = "none"
+        self._feel_source = ""
+        self.feel_combo.blockSignals(True)
+        index = self.feel_combo.findData("none")
+        self.feel_combo.setCurrentIndex(max(index, 0))
+        self.feel_combo.blockSignals(False)
+        self._update_feel_row()
+        self.save()
+
+    def _feel_source_name(self, instance_id: str) -> str:
+        from launcher.instances import get_instance
+
+        try:
+            return get_instance(instance_id).name
+        except Exception:  # noqa: BLE001 - a deleted source is shown as missing, not raised
+            return ""
+
+    def _update_feel_row(self) -> None:
+        is_instance = self._feel_mode == "instance"
+        self.feel_source_row.setVisible(is_instance)
+        if not is_instance:
+            return
+        name = self._feel_source_name(self._feel_source)
+        self.feel_source_label.setText(
+            tr("settings.feel.from", name) if name else tr("settings.feel.missing")
+        )
 
     def _on_memory_auto_toggled(self, checked: bool) -> None:
         """Auto mode owns the value; the slider and its read-out go quiet, not away."""

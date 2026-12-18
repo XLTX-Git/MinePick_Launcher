@@ -123,6 +123,10 @@ class Instance(BaseModel):
     #: longer installed is not silently ignored - launching fails with the usual missing-profile
     #: message, which is the truth about that state.
     base_version: str = ""
+    #: Instance id whose hands-on feel (key bindings, pointer/look, volumes) this instance took
+    #: over; empty = none. It is a record of where the last copy came from and what the instance
+    #: page's "sync again" uses; a gone source simply means the next sync finds nothing.
+    feel_from: str = ""
     settings: InstanceSettings = InstanceSettings()
 
     @property

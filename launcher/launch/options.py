@@ -15,10 +15,10 @@
 # You should have received a copy of the GNU General Public License
 # along with MinePick Launcher. If not, see <https://www.gnu.org/licenses/>.
 
-"""Safe, single-option edits of ``options.txt``.
+"""Safe, targeted edits of ``options.txt``.
 
-The game owns this file, so the launcher only touches one line at a time: an absent key is
-appended, an existing key gets a new value while its separator style (``key: 1`` vs ``key:1``)
+The game owns this file, so the launcher only touches the keys it means to change: an absent key
+is appended, an existing key gets a new value while its separator style (``key: 1`` vs ``key:1``)
 is kept, and every other line is left alone. Writes are atomic, the first write keeps one
 ``.bak`` copy next to the file, and no failure ever escapes to the launch path.
 """
@@ -30,6 +30,7 @@ import os
 import shutil
 import stat
 import tempfile
+from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
 
@@ -115,13 +116,14 @@ def option_present(path: Path, key: str) -> bool:
     return False
 
 
-def ensure_option(path: Path, key: str, value: str) -> OptionWriteResult:
-    """Ensure exactly one ``key:value`` line, without disturbing the rest of the file.
+def apply_options(path: Path, updates: Mapping[str, str]) -> OptionWriteResult:
+    """Ensure several ``key:value`` lines in one atomic pass, leaving every other line alone.
 
-    Semantics:
-    * missing key -> append one line;
-    * existing key -> replace only those lines, preserving ``key:`` and its spacing;
-    * same value already there -> :attr:`OptionWriteResult.UNCHANGED` (no backup, no write);
+    Semantics (the multi-key form of the old single-option edit):
+    * an existing key is rewritten in place, preserving ``key:`` and its spacing; every duplicate
+      occurrence of that key is rewritten too, as one key must not end up with two values;
+    * a missing key is appended, in ``updates`` order, as ``key:value``;
+    * every value already there -> :attr:`OptionWriteResult.UNCHANGED` (no backup, no write);
     * first real write -> ``options.txt.bak`` once (never overwritten);
     * encoding -> read ``utf-8-sig``, write ``utf-8`` (no BOM) with LF line endings;
     * atomic replacement via a temp file + :func:`os.replace`;
@@ -132,28 +134,34 @@ def ensure_option(path: Path, key: str, value: str) -> OptionWriteResult:
     """
     path = Path(path)
     try:
-        if not key or any(char in key for char in ":\r\n"):
-            raise ValueError(f"invalid options key: {key!r}")
-        if any(char in value for char in "\r\n"):
-            raise ValueError("option values may not contain newlines")
+        if not updates:
+            return OptionWriteResult.UNCHANGED
+        for key, value in updates.items():
+            if not key or any(char in key for char in ":\r\n"):
+                raise ValueError(f"invalid options key: {key!r}")
+            if any(char in str(value) for char in "\r\n"):
+                raise ValueError("option values may not contain newlines")
+        pending = {key: str(value) for key, value in updates.items()}
 
         existed, original = _read_text(path)
         lines = original.splitlines()
-        rendered = f"{key}:{value}"
         out: list[str] = []
-        found = False
+        seen: set[str] = set()
         changed = False
         for line in lines:
             parsed = _line_key_and_prefix(line)
-            if parsed is None or parsed[0] != key:
+            if parsed is None or parsed[0] not in pending:
                 out.append(line)
                 continue
-            found = True
-            new_line = parsed[1] + str(value)
+            key = parsed[0]
+            seen.add(key)
+            new_line = parsed[1] + pending[key]
             out.append(new_line)
             changed = changed or new_line != line
-        if not found:
-            out.append(rendered)
+        for key, value in pending.items():
+            if key in seen:
+                continue
+            out.append(f"{key}:{value}")
             changed = True
 
         if not changed:
@@ -175,6 +183,14 @@ def ensure_option(path: Path, key: str, value: str) -> OptionWriteResult:
         new_text = "\n".join(out) + ("\n" if newline_at_end else "")
         _atomic_write(path, new_text)
     except Exception as exc:  # noqa: BLE001 - an options edit must never break a launch
-        _LOGGER.warning("could not update %s (%s): %s", path, key, exc)
+        _LOGGER.warning("could not update %s: %s", path, exc)
         return OptionWriteResult.FAILED
     return OptionWriteResult.WRITTEN
+
+
+def ensure_option(path: Path, key: str, value: str) -> OptionWriteResult:
+    """Ensure exactly one ``key:value`` line, without disturbing the rest of the file.
+
+    Single-key convenience wrapper around :func:`apply_options`; see there for the semantics.
+    """
+    return apply_options(path, {key: value})

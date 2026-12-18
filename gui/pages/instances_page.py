@@ -1573,7 +1573,21 @@ class InstancesPage(QWidget):
 
     def _on_created(self, instance) -> None:
         self.refresh(select=instance.id)
-        set_app_status(self, tr("instances.msg.created", instance.name))
+        message = tr("instances.msg.created", instance.name)
+        from launcher.launch import feel
+
+        try:
+            feel_result = feel.inherit_for_new_instance(instance.id)
+        except Exception:  # feel inheritance must never turn a create into a failure
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "instances: could not inherit the feel settings for %s", instance.id, exc_info=True
+            )
+            feel_result = None
+        if feel_result is not None and feel_result.ok:
+            message += " | " + tr("instances.msg.feel_inherited", feel_result.source_id, feel_result.total)
+        set_app_status(self, message)
 
     def _on_create_failed(self, message: str) -> None:
         set_app_status(self, tr("instances.msg.create_fail", message), "error")
