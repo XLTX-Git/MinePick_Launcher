@@ -220,7 +220,7 @@ def test_a_null_digest_falls_back_to_the_signature_and_still_works(ws_tmp, monke
     release = _release(digest="")  # the asset object has no usable digest
     path = updates.download_release_exe(release, ws_tmp, client=httpx.Client())
     assert path.read_bytes() == payload
-    assert bool(signature_checks) is (os.name == "nt")  # unchanged: no Authenticode off Windows
+    assert signature_checks  # no platform may silently skip verification
 
 
 @respx.mock
@@ -282,11 +282,13 @@ def test_digest_is_valid_only_with_a_matching_sha256(ws_tmp) -> None:
     assert updates.digest_is_valid(ws_tmp / "missing.exe", "sha256:" + good) is False
 
 
-def test_signature_policy_accepts_our_self_signed_build(monkeypatch) -> None:
-    """The certificate is self-signed: an untrusted chain is fine, a foreign signer or tampering is not."""
+def test_signature_policy_requires_a_trusted_pinned_publisher(monkeypatch) -> None:
+    """A matching subject alone cannot establish the publisher's identity."""
     reply = {"stdout": ""}
 
     class _Completed:
+        returncode = 0
+
         def __init__(self, stdout: str) -> None:
             self.stdout = stdout
 
@@ -295,12 +297,18 @@ def test_signature_policy_accepts_our_self_signed_build(monkeypatch) -> None:
 
     monkeypatch.setattr(updates.subprocess, "run", fake_run)
     ours = "CN=WDNDXLTX, E=wdndxltx@gmail.com"
-    for accepted in (f"Valid|{ours}", f"UnknownError|{ours}", f"NotTrusted|{ours}"):
-        reply["stdout"] = accepted
-        assert updates.signature_is_valid(Path("candidate.exe")) is True, accepted
-    for rejected in (f"HashMismatch|{ours}", "NotSigned|", "Valid|CN=Evil Corp"):
+    pin = "609714616FD61C6B7BF179C03903F07A13EABDBA"  # docs/code_signing.md
+    for rejected in (
+        f"UnknownError|{ours}", f"NotTrusted|{ours}", f"Valid|{ours}",
+        f"UnknownError|{pin}", f"NotTrusted|{pin}", f"HashMismatch|{pin}",
+        "NotSigned|", "Valid|CN=Evil Corp", "Valid|" + "A" * 40, f"Valid|{pin}0",
+    ):
         reply["stdout"] = rejected
         assert updates.signature_is_valid(Path("candidate.exe")) is False, rejected
+    reply["stdout"] = f"Valid|{pin.lower()}"
+    assert updates.signature_is_valid(Path("candidate.exe"))
+    _Completed.returncode = 1
+    assert not updates.signature_is_valid(Path("candidate.exe"))
 
 
 def test_the_signature_command_doubles_a_single_quote_in_the_path() -> None:
@@ -313,7 +321,7 @@ def test_the_signature_command_doubles_a_single_quote_in_the_path() -> None:
 
 @pytest.mark.skipif(os.name != "nt", reason="Authenticode only exists on Windows")
 def test_the_signature_check_really_runs_with_a_quoted_path(ws_tmp) -> None:
-    """Run PowerShell for real: stdout must have the status|subject shape, not a parse error.
+    """Run PowerShell for real: stdout must have the status|thumbprint shape, not a parse error.
 
     ``signature_is_valid`` returns False for an unsigned file, which a broken command also produces
     (empty stdout), so the command is executed directly to tell the two apart.
@@ -325,7 +333,7 @@ def test_the_signature_check_really_runs_with_a_quoted_path(ws_tmp) -> None:
         updates._signature_command(exe), capture_output=True, text=True, timeout=60, check=False
     )
     assert result.returncode == 0, result.stderr
-    status, separator, _subject = result.stdout.strip().partition("|")
+    status, separator, _thumbprint = result.stdout.strip().partition("|")
     assert separator and status.strip(), (result.stdout, result.stderr)
 
 
@@ -345,11 +353,13 @@ def test_pending_roundtrip(ws_tmp, monkeypatch) -> None:
     exe = ws_tmp / "staged.exe"
     exe.write_bytes(b"MZ")
     assert updates.load_pending() is None
-    updates.save_pending(exe, "0.2.0")
+    digest = "sha256:" + hashlib.sha256(b"MZ").hexdigest()
+    updates.save_pending(exe, "0.2.0", digest)
+    assert updates.pending_digest(exe) == digest
     assert updates.load_pending() == (exe, "0.2.0")
     exe.unlink()
     assert updates.load_pending() is None  # a stale entry is ignored
     exe.write_bytes(b"MZ")
-    updates.save_pending(exe, "0.2.0")
+    updates.save_pending(exe, "0.2.0", digest)
     updates.clear_pending()
     assert updates.load_pending() is None

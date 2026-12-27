@@ -50,6 +50,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from launcher import updates
+
 #: The running executable, renamed aside while the new file takes its place.
 OLD_SUFFIX = ".old"
 #: The verified download, copied into the install directory before the swap.
@@ -67,7 +69,8 @@ class InstallError(RuntimeError):
 
     Codes: ``source`` (a source checkout, never self-updates), ``missing`` (the running executable or
     the download is gone), ``writable`` (the install directory cannot be written), ``space`` (not
-    enough free disk space), ``stage`` (copying the download beside the target failed), ``swap`` (the
+    enough free disk space), ``signature`` (missing digest or changed update),
+    ``stage`` (copying the download beside the target failed), ``swap`` (the
     replace failed and the rollback restored the old build), ``rollback`` (both failed - the worst
     case), ``restart`` (the new build could not be started; the old one was restored).
     """
@@ -264,7 +267,16 @@ def apply_and_restart(new_exe: Path, target: Path | None = None, argv: list[str]
         raise InstallError(feasibility.reason, feasibility.detail)
     if os.path.abspath(new_exe) == os.path.abspath(target):
         raise InstallError("missing", "the download is the running executable")
+    digest = updates.pending_digest(new_exe)
+    if not digest:
+        raise InstallError("signature", "missing verified digest for this update")
     staged = stage_download(new_exe, target)
+    if not updates.digest_is_valid(staged, digest):
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise InstallError("signature", "the staged update failed SHA-256 verification")
     old = swap_in_place(target, staged)
     try:
         relaunch(target, argv)

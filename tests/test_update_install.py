@@ -26,6 +26,7 @@ would not notice a broken rollback. The only process ever started is stubbed, an
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 from pathlib import Path
@@ -273,6 +274,66 @@ def test_feasibility_refuses_when_the_disk_is_too_full(ws_tmp, monkeypatch) -> N
 # ---------- the swap ----------
 
 
+@pytest.mark.parametrize("published", [True, False])
+@respx.mock
+def test_verified_download_persists_the_digest_before_return(ws_tmp, monkeypatch, published):
+    monkeypatch.setenv("MCLAUNCHER_DATA_DIR", str(ws_tmp / "data"))
+    expected = "sha256:" + hashlib.sha256(PAYLOAD).hexdigest()
+    release = _release(digest=expected if published else "")
+    respx.get(EXE_URL).mock(return_value=httpx.Response(200, content=PAYLOAD))
+    monkeypatch.setattr(updates, "signature_is_valid", lambda path: not published)
+    with httpx.Client() as client:
+        path = updates.download_release_exe(release, ws_tmp, client=client, remember=True)
+    assert updates.load_pending() == (path, release.version)
+    path.write_bytes(b"MZ" + b"x" * (len(PAYLOAD) - 2))
+    assert updates.pending_digest(path) == expected
+    assert not updates.digest_is_valid(path, expected)
+
+
+@pytest.mark.parametrize("damage", ["download", "copy", "legacy", "wrong_path"])
+def test_verification_precedes_the_first_rename(ws_tmp, monkeypatch, no_restart, damage):
+    monkeypatch.setenv("MCLAUNCHER_DATA_DIR", str(ws_tmp / "data"))
+    target = ws_tmp / "launcher.exe"
+    target.write_bytes(b"current")
+    new = ws_tmp / "download.exe"
+    new.write_bytes(PAYLOAD)
+    record = {"exe": str(new), "version": "1.0.0"}
+    if damage != "legacy":
+        record["digest"] = "sha256:" + hashlib.sha256(PAYLOAD).hexdigest()
+    if damage == "wrong_path":
+        other = ws_tmp / "other.exe"
+        other.write_bytes(PAYLOAD)
+        record["exe"] = str(other)
+    pending = updates.pending_file()
+    pending.parent.mkdir(parents=True)
+    pending.write_text(json.dumps(record), encoding="utf-8")
+
+    corrupted = b"MZ" + b"2" * (len(PAYLOAD) - 2)
+    if damage == "download":
+        new.write_bytes(corrupted)
+    if damage == "copy":
+        copy = install.shutil.copy2
+
+        def corrupt_staged(src, dest):
+            copy(src, dest)
+            Path(dest).write_bytes(corrupted)
+
+        monkeypatch.setattr(install.shutil, "copy2", corrupt_staged)
+    _as_packaged(monkeypatch, target)
+    with pytest.raises(install.InstallError) as exc:
+        install.apply_and_restart(new, target, argv=["app.exe"])
+    assert exc.value.code == "signature"
+    assert target.read_bytes() == b"current"
+    assert not install.staged_path(target).exists()
+    assert not target.with_name(target.name + install.OLD_SUFFIX).exists()
+    assert no_restart == []
+
+
+def _remember_download(ws_tmp, monkeypatch, path):
+    monkeypatch.setenv("MCLAUNCHER_DATA_DIR", str(ws_tmp / "data"))
+    updates.save_pending(path, "1.0.0", "sha256:" + hashlib.sha256(b"NEW-BUILD").hexdigest())
+
+
 def test_the_swap_replaces_the_exe_and_restarts_with_the_original_arguments(
     ws_tmp, monkeypatch, no_restart
 ) -> None:
@@ -282,6 +343,7 @@ def test_the_swap_replaces_the_exe_and_restarts_with_the_original_arguments(
     new = ws_tmp / "downloads" / "MinePick_Launcher.exe"
     new.parent.mkdir()
     new.write_bytes(b"NEW-BUILD")
+    _remember_download(ws_tmp, monkeypatch, new)
 
     _as_packaged(monkeypatch, target)
     install.apply_and_restart(new, target, argv=[r"C:\Games\Launcher\MinePick_Launcher.exe", "--game-dir", r"D:\mc"])
@@ -305,6 +367,7 @@ def test_a_failed_replacement_rolls_the_old_build_back(ws_tmp, monkeypatch, no_r
     new = ws_tmp / "downloads" / "MinePick_Launcher.exe"
     new.parent.mkdir()
     new.write_bytes(b"NEW-BUILD")
+    _remember_download(ws_tmp, monkeypatch, new)
 
     _as_packaged(monkeypatch, target)
     real_replace = os.replace
@@ -333,6 +396,7 @@ def test_a_restart_that_cannot_start_rolls_back(ws_tmp, monkeypatch) -> None:
     new = ws_tmp / "downloads" / "MinePick_Launcher.exe"
     new.parent.mkdir()
     new.write_bytes(b"NEW-BUILD")
+    _remember_download(ws_tmp, monkeypatch, new)
 
     _as_packaged(monkeypatch, target)
     monkeypatch.setattr(

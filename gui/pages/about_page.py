@@ -548,6 +548,7 @@ class AboutPage(QWidget):
                     updates.updates_dir(),
                     on_progress=on_progress,
                     cancel=cancel_event,
+                    remember=True,
                 )
             except DownloadCancelled:
                 return "cancelled", ""
@@ -608,7 +609,6 @@ class AboutPage(QWidget):
             return
         self._cancel = None
         self._pending = Path(value)
-        updates.save_pending(self._pending, version)
         self._show_ready(version)
 
     # ---------- install ----------
@@ -685,6 +685,10 @@ class AboutPage(QWidget):
     def _on_install_result(self, payload) -> None:
         status, code = payload
         if status == "failed":
+            if code == "signature":
+                self._pending = None
+                self._last_action = "download" if self._release else "check"
+                updates.clear_pending()
             self._show_failure(str(code))
             return
         updates.clear_pending()
@@ -851,7 +855,9 @@ class StartupUpdateCheck(QObject):
                     progress((done, total))
 
             try:
-                path = updates.download_release_exe(release, updates.updates_dir(), on_progress=on_progress)
+                path = updates.download_release_exe(
+                    release, updates.updates_dir(), on_progress=on_progress, remember=True
+                )
             except DownloadCancelled:
                 return "cancelled", ""
             except updates.UpdateError as exc:
@@ -881,7 +887,6 @@ class StartupUpdateCheck(QObject):
         if status == "failed":
             set_app_status(self._parent, tr(AboutPage._failure_key(str(value))), "error")
             return
-        updates.save_pending(Path(value), self._pending_version)
         set_app_status(self._parent, tr("about.update.install.ready", self._pending_version))
 
 

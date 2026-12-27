@@ -32,7 +32,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,18 +58,9 @@ GITHUB_ACCEPT = "application/vnd.github+json"
 # 1. **Digest (primary).** The release asset carries a ``digest`` field (``sha256:...``) that GitHub
 #    computes from the bytes it stores and serves over HTTPS with the release. A downloaded file whose
 #    local SHA-256 differs from it is not the published asset and is refused.
-# 2. **Authenticode (fallback).** Releases published before GitHub added that field carry no digest;
-#    those keep the pre-existing signature policy so they stay updatable.
-#
-# The signature policy itself: the launcher ships a **self-signed** certificate (see
-# scripts/sign_exe.ps1), so on a normal machine the chain is untrusted and Windows reports
-# ``UnknownError`` / ``NotTrusted`` - those are accepted. ``EXPECTED_SIGNER`` is only auxiliary
-# information and proves nothing about who built the file: anybody can mint a self-signed certificate
-# with the same ``CN`` and Windows reports the same statuses for it. It is kept for the fallback path
-# and for diagnostics, never as a reason to trust a download on its own.
-# (Spellings follow PowerShell's SignatureStatus values.)
-EXPECTED_SIGNER = "CN=WDNDXLTX"
-ACCEPTED_SIGNATURE_STATUSES = {"valid", "unknownerror", "nottrusted"}
+# 2. **Authenticode (fallback).** Require both Windows trust and the exact signing
+#    certificate documented in docs/code_signing.md. A subject name is not unique.
+SIGNER_THUMBPRINT = "609714616FD61C6B7BF179C03903F07A13EABDBA"
 
 
 class UpdateError(RuntimeError):
@@ -296,7 +289,7 @@ def digest_is_valid(path: Path, expected: str) -> bool:
 
 
 def _signature_command(path: Path) -> list[str]:
-    """The PowerShell call that prints ``<status>|<subject>`` for one file.
+    """The PowerShell call that prints ``<status>|<thumbprint>`` for one file.
 
     The path is interpolated into a PowerShell **single-quoted** string, where the only escape is a
     doubled quote. Without that doubling a path such as ``C:\\it's\\a.exe`` ends the string early and
@@ -314,20 +307,16 @@ def _signature_command(path: Path) -> list[str]:
         "-NonInteractive",
         "-Command",
         (
-            f"$s = Get-AuthenticodeSignature -FilePath '{quoted}'; "
-            '"$($s.Status)|$($s.SignerCertificate.Subject)"'
+            "$ErrorActionPreference = 'Stop'; "
+            r'Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1"; '
+            f"$s = Get-AuthenticodeSignature -LiteralPath '{quoted}'; "
+            '"$($s.Status)|$($s.SignerCertificate.Thumbprint)"'
         ),
     ]
 
 
 def signature_is_valid(path: Path) -> bool:
-    """Whether the file is signed by this project's certificate without being tampered with.
-
-    The launcher ships a **self-signed** certificate, so on a normal machine the chain is untrusted
-    and Windows reports ``UnknownError`` — that is expected and must not block an update. This is the
-    *fallback* check for releases without a digest; see ``EXPECTED_SIGNER`` for what the subject
-    comparison can and cannot prove.
-    """
+    """Require a trusted signature from the pinned publisher when no digest was published."""
     if os.name != "nt":
         return False
     try:
@@ -339,12 +328,14 @@ def signature_is_valid(path: Path) -> bool:
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return False
-    status, _sep, subject = result.stdout.strip().partition("|")
-    if status.strip().lower() not in ACCEPTED_SIGNATURE_STATUSES:
-        return False
-    return EXPECTED_SIGNER.lower() in subject.strip().lower()
+    status, _, thumbprint = (result.stdout or "").strip().partition("|")
+    return (
+        result.returncode == 0
+        and status.strip().lower() == "valid"
+        and thumbprint.strip().upper() == SIGNER_THUMBPRINT
+    )
 
 
 def download_release_exe(
@@ -353,6 +344,8 @@ def download_release_exe(
     client=None,
     on_progress=None,
     cancel=None,
+    *,
+    remember: bool = False,
 ) -> Path:
     """Download the release EXE, verify size + digest (or signature when there is no digest), return it.
 
@@ -419,19 +412,23 @@ def download_release_exe(
         if not is_pe_file(partial):
             _cleanup()
             raise UpdateError("signature", "not a Windows executable")
-        if release.exe_digest:
+        digest = release.exe_digest
+        if digest:
             # Primary check: the digest GitHub serves for this asset. Different bytes mean this is
             # not the published file, so the download is discarded before it can be installed.
-            if not digest_is_valid(partial, release.exe_digest):
+            if not digest_is_valid(partial, digest):
                 _cleanup()
                 raise UpdateError("signature", f"sha256 digest mismatch: {release.exe_digest!r}")
-        elif os.name == "nt" and not signature_is_valid(partial):
-            # No digest on this release (published before GitHub added the field): fall back to the
-            # old Authenticode policy, identical to the behaviour before digests existed.
-            _cleanup()
-            raise UpdateError("signature", "invalid Authenticode signature")
-        target.unlink(missing_ok=True)
+        else:
+            # Bind the signature result to these exact bytes, even if the GUI callback
+            # arrives much later or installation takes place after a restart.
+            digest = "sha256:" + file_sha256(partial)
+            if not signature_is_valid(partial) or not digest_is_valid(partial, digest):
+                _cleanup()
+                raise UpdateError("signature", "invalid Authenticode signature")
         partial.replace(target)
+        if remember:
+            save_pending(target, release.version, digest)
         return target
     finally:
         if owns_client:
@@ -460,15 +457,19 @@ def pending_file() -> Path:
     return updates_dir() / "pending.json"
 
 
-def save_pending(exe: Path, version: str) -> None:
-    """Remember a downloaded update so a later session (or exit) can install it."""
+def save_pending(exe: Path, version: str, digest: str) -> None:
+    """Record the digest established by verification, never recompute trust from a path."""
     path = pending_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"exe": str(exe), "version": version}), encoding="utf-8")
+    payload = {"exe": str(exe), "version": version, "digest": digest}
+    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        temp = Path(scratch) / path.name
+        temp.write_text(json.dumps(payload), encoding="utf-8")
+        temp.replace(path)
 
 
-def load_pending() -> tuple[Path, str] | None:
-    """The staged update, if it is still on disk."""
+def _read_pending() -> tuple[Path, str, str] | None:
+    """An old record without a verified digest requires a fresh download."""
     path = pending_file()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -477,9 +478,22 @@ def load_pending() -> tuple[Path, str] | None:
     if not isinstance(payload, dict):  # valid JSON that is not an object: treat as absent
         return None
     exe = Path(str(payload.get("exe") or ""))
+    digest = payload.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest, re.IGNORECASE):
+        return None
     if not exe.is_file():
         return None
-    return exe, str(payload.get("version") or "")
+    return exe, str(payload.get("version") or ""), digest
+
+
+def load_pending() -> tuple[Path, str] | None:
+    record = _read_pending()
+    return record[:2] if record else None
+
+
+def pending_digest(exe: Path) -> str:
+    record = _read_pending()
+    return record[2] if record and record[0] == exe else ""
 
 
 def clear_pending() -> None:
