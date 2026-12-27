@@ -168,6 +168,16 @@ class ResolvedInstance:
         """The profile id to hand to ``prepare_launch`` (the pointer wins over the folder name)."""
         return self.base_version or self.id
 
+    def validate_launch_version(self) -> None:
+        """Reject a missing switch target before repair or launch can touch the wrong world."""
+        if (
+            self.base_version
+            and version_json_path(instance_dir(self.game_dir, self.base_version)) is None
+        ):
+            from launcher.meta import MetaError
+
+            raise MetaError(tr_core("meta.version_not_installed", self.base_version))
+
 
 class InstancesError(Exception):
     """Instance operation error (message is user-facing)."""
@@ -1015,7 +1025,26 @@ def rename_instance(instance_id: str, new_id: str, game_dir: Path) -> Instance:
         raise InstancesError(tr_core("instances.dir_exists", str(new_dir)))
 
     inst = _read_sidecar(old_dir, instance_id)
-    old_dir.rename(new_dir)
+    # Keep the old profile in place until all referencing instances can be updated.
+    changed: list[tuple[Path, bytes]] = []
+    try:
+        for dependent in base_version_dependents(instance_id, game_dir):
+            folder = instance_dir(game_dir, dependent)
+            original = (folder / INSTANCE_META_FILENAME).read_bytes()
+            data = json.loads(original.decode("utf-8-sig"))
+            data["base_version"] = new_id
+            tmp = folder / (INSTANCE_META_FILENAME + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(folder / INSTANCE_META_FILENAME)
+            changed.append((folder, original))
+        old_dir.rename(new_dir)
+    except (ValueError, OSError) as exc:
+        for folder, original in reversed(changed):
+            try:
+                _restore_sidecar_bytes(folder, original)
+            except OSError:
+                logging.getLogger(__name__).exception("Cannot restore references in %s", folder)
+        raise InstancesError(str(exc)) from exc
     # Rewrite the profile JSON: the id and its file name must follow the folder. A hand-made folder
     # may name the profile something else (``version.json``): it is read from wherever it lives and
     # then written under the official name. A folder without a readable profile (damaged install)
@@ -1040,14 +1069,27 @@ def rename_instance(instance_id: str, new_id: str, game_dir: Path) -> Instance:
     if old_jar.is_file():
         old_jar.replace(new_dir / (new_id + ".jar"))
     inst.id = new_id
+    if inst.base_version == instance_id:
+        inst.base_version = new_id
     if not inst.display_name or inst.display_name == instance_id:
         inst.display_name = new_id
     _write_sidecar(new_dir, inst)
     return inst
 
 
-def delete_instance(instance_id: str, game_dir: Path) -> None:
+def delete_instance(
+    instance_id: str, game_dir: Path, *, confirmed_dependents: Iterable[str] = ()
+) -> None:
+    from launcher.install import find_version_dependents
+
     _, folder = _require(instance_id, game_dir)
+    try:
+        dependents = find_version_dependents(game_dir, instance_id)
+    except OSError as exc:
+        raise InstancesError(str(exc)) from exc
+    unconfirmed = set(dependents).difference(confirmed_dependents)
+    if unconfirmed:
+        raise InstancesError(tr_core("instances.in_use", ", ".join(sorted(unconfirmed))))
     shutil.rmtree(folder, ignore_errors=True)
 
 

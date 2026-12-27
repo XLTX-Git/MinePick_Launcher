@@ -7548,8 +7548,9 @@ class InstanceDetail(QWidget):
 
         try:
             dependents = find_version_dependents(self.game_dir, instance_id)
-        except OSError:
-            dependents = []
+        except OSError as exc:
+            set_app_status(self, tr("instances.msg.delete_fail", str(exc)), "error")
+            return
         if dependents:
             message += "\n\n" + tr("instances.detail.delete.dependents", ", ".join(dependents))
         # No default_yes: delete_instance() cannot be undone, so the safe answer stays the default
@@ -7561,8 +7562,8 @@ class InstanceDetail(QWidget):
         ):
             return
         try:
-            delete_instance(instance_id, self.game_dir)
-        except InstancesError as exc:
+            delete_instance(instance_id, self.game_dir, confirmed_dependents=dependents)
+        except (InstancesError, OSError) as exc:
             set_app_status(self, tr("instances.msg.delete_fail", str(exc)), "error")
             return
         self.instance_id = None
@@ -8458,12 +8459,10 @@ class InstanceDetail(QWidget):
 
     def _launch_now(self, instance_id: str, cfg, resolved) -> None:
         """The actual launch worker, reached only through the single pre-launch accessibility gate."""
-        # The profile the instance points at, not its folder name: 修改 may have re-pointed it, and
-        # every launch path resolves through the same field (launcher.instances.Instance.version_id).
-        version_id = resolved.version_id
-
         def do_prepare() -> object:
             try:
+                resolved.validate_launch_version()
+                version_id = resolved.version_id
                 account = resolve_launch_account(AccountStore(), cfg.selected_account, None)
                 prepared = prepare_launch(
                     version_id,

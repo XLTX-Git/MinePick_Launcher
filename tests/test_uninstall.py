@@ -55,6 +55,32 @@ def test_list_and_dependents(ws_tmp):
     assert find_version_dependents(game, "fabric-loader-0.19.3-1.20.1") == []
 
 
+def test_delete_warning_includes_switched_and_inherited_profiles_once(ws_tmp):
+    from launcher.instances import update_instance
+
+    game, versions, _, fab = _prepare(ws_tmp)
+    other = versions / "Other"
+    other.mkdir()
+    (other / "Other.json").write_text('{"id":"Other"}', encoding="utf-8")
+    update_instance("Other", game_dir=game, base_version="1.20.1")
+    update_instance(fab.name, game_dir=game, base_version="1.20.1")
+    assert find_version_dependents(game, "1.20.1") == ["Other", fab.name]
+
+
+def test_unconfirmed_instance_delete_refuses_both_kinds_of_dependency(ws_tmp):
+    from launcher.instances import InstancesError, delete_instance, update_instance
+
+    game, versions, original, fab = _prepare(ws_tmp)
+    other = versions / "Other"
+    other.mkdir()
+    (other / "Other.json").write_text('{"id":"Other"}', encoding="utf-8")
+    update_instance("Other", game_dir=game, base_version="1.20.1")
+    with pytest.raises(InstancesError) as error:
+        delete_instance("1.20.1", game)
+    assert fab.name in str(error.value) and "Other" in str(error.value)
+    assert original.is_dir()
+
+
 def test_uninstall_removes_dir_and_reports_dependents(ws_tmp):
     game, _versions, vdir, fab = _prepare(ws_tmp)
     deps = uninstall_version("1.20.1", game)

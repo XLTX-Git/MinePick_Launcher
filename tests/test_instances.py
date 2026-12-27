@@ -44,6 +44,7 @@ from launcher.instances import (
     reset_instance_settings,
     resolve_instance,
     set_instance_settings,
+    switch_instance_version,
     unique_instance_name,
     update_instance_note,
     validate_name,
@@ -273,6 +274,45 @@ def test_create_rename_delete(ws_tmp):
     assert list(list_instances(game)) == ["1.20.1"]  # only the copied instance is gone
     with pytest.raises(InstancesError):
         delete_instance("生存档", game)
+
+
+def test_renaming_profile_updates_every_switched_instance_only_in_that_folder(ws_tmp):
+    game, other = ws_tmp / "game", ws_tmp / "other"
+    for root in (game, other):
+        for name in ("One", "Two", "Zulu"):
+            _write_version(root, name)
+        for name in ("One", "Two"):
+            switch_instance_version(name, "Zulu", root)
+    update_instance_note("One", "keep this", game)
+    rename_instance("Zulu", "Renamed", game)
+    for name in ("One", "Two"):
+        assert resolve_instance(name, _cfg(game), game).version_id == "Renamed"
+        assert resolve_instance(name, _cfg(other), other).version_id == "Zulu"
+    assert list_instances(game)["One"].note == "keep this"
+
+
+def test_blocked_dependent_keeps_original_profile_and_pointers(ws_tmp, monkeypatch):
+    from pathlib import Path
+
+    game = ws_tmp / "game"
+    for name in ("One", "Two", "Zulu"):
+        _write_version(game, name)
+    for name in ("One", "Two"):
+        switch_instance_version(name, "Zulu", game)
+    blocked = instance_dir(game, "Two") / INSTANCE_META_FILENAME
+    replace = Path.replace
+
+    def fail_second(source, destination):
+        if destination == blocked:
+            raise PermissionError("busy")
+        return replace(source, destination)
+
+    monkeypatch.setattr(Path, "replace", fail_second)
+    with pytest.raises(InstancesError):
+        rename_instance("Zulu", "Renamed", game)
+    assert (instance_dir(game, "Zulu") / "Zulu.json").is_file()
+    assert not instance_dir(game, "Renamed").exists()
+    assert [list_instances(game)[name].base_version for name in ("One", "Two")] == ["Zulu"] * 2
 
 
 def test_export_import_roundtrip(ws_tmp):

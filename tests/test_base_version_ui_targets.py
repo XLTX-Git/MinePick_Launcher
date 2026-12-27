@@ -20,9 +20,8 @@
 修改 re-points an instance at another installed profile; the detail page and the CLI follow that
 field, and these tests are about the two places that did not: the launch page (which must build the
 command from the pointed profile) and the instance card's ``版本 · 加载器`` line (which must label the
-pointed profile). Both have an honest fallback: a pointer at a profile that is no longer installed
-must not blank the card, and must not turn an instance that still has a readable profile into a
-guaranteed missing-profile failure.
+pointed profile). A missing target must keep the card usable for repair, but must stop launch
+before an old profile can open a world from a newer version.
 """
 
 from __future__ import annotations
@@ -200,9 +199,14 @@ def _stub_launch(app, monkeypatch, window, instance_id: str) -> dict:
     monkeypatch.setattr("gui.inwindow_dialog.question", lambda *a, **k: False)
 
     page = window.pages["launch"]
+    monkeypatch.setattr(page, "_on_launch_error", lambda message: seen.update(error=message))
+    monkeypatch.setattr(
+        launch_page_mod, "_complete_missing_files",
+        lambda *a, **kw: seen.update(repair=True),
+    )
     page.set_version_id(instance_id)
     page.launch(TriggerSource.KEYBOARD)
-    assert _pump(app, lambda: "version_id" in seen), "prepare_launch was never called"
+    assert _pump(app, lambda: "version_id" in seen or "error" in seen)
     return seen
 
 
@@ -227,11 +231,12 @@ def test_the_card_and_the_launch_page_follow_the_base_version(app, monkeypatch, 
 
 
 # ---------------------------------------------------------------------------
-# 2. A dangling pointer falls back to the folder's own profile
+# 2. A dangling pointer is visible on the card and blocks launch
 # ---------------------------------------------------------------------------
 
 
-def test_a_missing_base_version_falls_back_to_the_folder_and_says_so(app, monkeypatch, window):
+def test_a_missing_base_version_blocks_launch_and_names_the_target(app, monkeypatch, window):
+    """Launching the folder profile as a fallback risks loading saves with the wrong version."""
     built, game = window
     page = _show_instances(app, built)
     card = page.card_for(BROKEN_POINTER_INSTANCE)
@@ -249,9 +254,9 @@ def test_a_missing_base_version_falls_back_to_the_folder_and_says_so(app, monkey
     assert (version, loader) == ("1.20.1", i18n.tr("instances.card.vanilla"))
     assert text == i18n.tr("instances.card.base_version_missing")
 
-    # The launch page falls back to the folder id, so a working instance still launches.
     seen = _stub_launch(app, monkeypatch, built, BROKEN_POINTER_INSTANCE)
-    assert seen["version_id"] == BROKEN_POINTER_INSTANCE
+    assert "version_id" not in seen and "repair" not in seen
+    assert MISSING_TARGET in seen["error"]
 
 
 # ---------------------------------------------------------------------------

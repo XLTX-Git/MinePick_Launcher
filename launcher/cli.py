@@ -994,8 +994,9 @@ def cmd_instance(args: argparse.Namespace) -> int:
         from launcher.instances import resolve_instance
 
         resolved = resolve_instance(inst.id, cfg, game_dir)
+        resolved.validate_launch_version()
         return prepare_launch(
-            inst.version_id,
+            resolved.version_id,
             game_dir=game_dir,
             cache_dir=probe_dir,
             account=account,

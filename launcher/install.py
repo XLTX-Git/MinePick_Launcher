@@ -119,11 +119,13 @@ def list_installed_versions(game_dir: Path) -> list[str]:
 
 
 def find_version_dependents(game_dir: Path, version_id: str) -> list[str]:
-    """Find other profile ids under versions/ that inherit from version_id (inheritsFrom)."""
+    """Find profiles using this version through either inheritsFrom or base_version."""
+    from launcher.instances import base_version_dependents
+
     versions_dir = paths.GamePaths(game_dir).versions_dir
-    dependents: list[str] = []
     if not versions_dir.exists():
-        return dependents
+        return []
+    dependents = set(base_version_dependents(version_id, game_dir))
     for entry in versions_dir.iterdir():
         if not entry.is_dir() or entry.name == version_id:
             continue
@@ -135,7 +137,7 @@ def find_version_dependents(game_dir: Path, version_id: str) -> list[str]:
         except (OSError, json.JSONDecodeError):
             continue
         if isinstance(raw, dict) and raw.get("inheritsFrom") == version_id:
-            dependents.append(entry.name)
+            dependents.add(entry.name)
     return sorted(dependents)
 
 
