@@ -64,6 +64,31 @@ FOLDER_ITEM_HEIGHT = 36
 FOLDER_ROW_PADDING_X = 12
 
 
+def folder_switch_block_reason(window: QWidget) -> str:
+    """Why the current folder cannot change right now ('' when it can).
+
+    Two things make the switch unsafe: a download that is writing into the current folder's
+    ``versions/`` / ``libraries/`` / ``assets/``, and a launch (or a running game) that is reading
+    it. The download question is the launcher's one process-wide counter - the same integer the
+    quit confirmation reads - so every download path (versions, resources, Java, updates) is
+    covered by one check. The launch question is the launch button's own state: it is disabled for
+    the whole pre-launch + run worker and re-enabled only when that worker returns.
+    """
+    from launcher.net import downloader
+
+    active_downloads = downloader.active_download_count()
+    if active_downloads > 0:
+        return tr("settings.folder.busy.download", active_downloads)
+    pages = getattr(window, "pages", None)
+    peek = getattr(pages, "peek", None)
+    if callable(peek):
+        launch_page = peek("launch")
+        launch_button = getattr(launch_page, "launch_button", None)
+        if launch_button is not None and not launch_button.isEnabled():
+            return tr("settings.folder.busy.launch")
+    return ""
+
+
 def ordered_folders(folders) -> list:
     """The rows in display order: the launcher's default folder first, the rest as they were added.
 

@@ -72,6 +72,7 @@ from gui.pages.instance_folders import (
     FolderRail,
     add_game_folder_entry,
     folder_instance_count,
+    folder_switch_block_reason,
     ordered_folders,
 )
 from gui.tasks import CANCELLED, task_center_of
@@ -1038,6 +1039,11 @@ class InstancesPage(QWidget):
         with the same needle. The selection is dropped (it belonged to the old folder) and every page
         that resolves the game directory is told to re-read it.
         """
+        reason = folder_switch_block_reason(self.window())
+        if reason:
+            self.folder_rail.set_active(self.active_folder_path())
+            set_app_status(self, reason, "warning")
+            return False
         cfg, cfg_path = config.load()
         if not cfg.set_active_game_folder(path):
             set_app_status(self, tr("settings.folder.missing"), "warning")
@@ -1110,6 +1116,11 @@ class InstancesPage(QWidget):
             ),
         ):
             return
+        if self._is_active_folder(path):
+            reason = folder_switch_block_reason(self.window())
+            if reason:
+                set_app_status(self, reason, "warning")
+                return
         if not cfg.remove_game_folder(path):
             set_app_status(self, tr("settings.folder.keep_one"), "warning")
             return
@@ -1548,6 +1559,8 @@ class InstancesPage(QWidget):
         self.detail.install_dropped(jars)
 
     def _create(self) -> None:
+        from launcher.launch import feel
+
         dialog = _CreateDialog(self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -1557,6 +1570,7 @@ class InstancesPage(QWidget):
             return
         cfg, _ = config.load()
         game_dir = cfg.game_dir or paths.default_game_dir()
+        inheritance = feel.plan_inheritance(name, cfg=cfg, game_dir=game_dir)
 
         def do_create() -> object:
             return create_instance(
@@ -1566,18 +1580,18 @@ class InstancesPage(QWidget):
         disable_keeping_focus(self.create_button)
         run_in_background(
             do_create,
-            on_result=self._on_created,
+            on_result=lambda instance: self._on_created(instance, inheritance),
             on_error=self._on_create_failed,
             on_finished=self._on_create_finished,
         )
 
-    def _on_created(self, instance) -> None:
-        self.refresh(select=instance.id)
+    def _on_created(self, instance, inheritance) -> None:
+        if self._is_active_folder(inheritance.game_dir):
+            self.refresh(select=instance.id)
         message = tr("instances.msg.created", instance.name)
-        from launcher.launch import feel
 
         try:
-            feel_result = feel.inherit_for_new_instance(instance.id)
+            feel_result = inheritance.apply()
         except Exception:  # feel inheritance must never turn a create into a failure
             import logging
 

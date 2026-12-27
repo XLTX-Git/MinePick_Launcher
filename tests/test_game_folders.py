@@ -354,6 +354,36 @@ def test_switch_is_refused_while_a_download_runs(app, monkeypatch, ws_tmp):
         app.processEvents()
 
 
+def test_instance_rail_respects_the_same_busy_checks(app, monkeypatch, ws_tmp):
+    from gui.main_window import MainWindow
+    from launcher.net import downloader
+
+    _use_data_dir(monkeypatch, ws_tmp)
+    game_a, game_b = ws_tmp / "a", ws_tmp / "b"
+    cfg, path = config_mod.load()
+    cfg.game_dir = game_a
+    config_mod.save(cfg, path)
+    cfg.add_game_folder(game_b)
+    config_mod.save(cfg, path)
+    window = MainWindow()
+    try:
+        page = window.pages["instances"]
+        page.refresh()
+        with downloader.download_activity():
+            assert not page.switch_folder(game_b)
+            page.folder_list.setCurrentRow(page.folder_rail.row_for_path(game_b))
+            assert page.folder_list.currentRow() == page.folder_rail.row_for_path(game_a)
+        button = window.pages["launch"].launch_button
+        button.setEnabled(False)
+        assert not page.switch_folder(game_b)
+        assert config_mod.load()[0].game_dir == game_a
+        button.setEnabled(True)
+        assert page.switch_folder(game_b)
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_switch_is_refused_while_the_game_launches(app, monkeypatch, ws_tmp):
     """The launch button is disabled for the whole pre-launch + run worker: that is the guard."""
     _use_data_dir(monkeypatch, ws_tmp)

@@ -34,8 +34,12 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from launcher.launch.options import OptionWriteResult, apply_options
+
+if TYPE_CHECKING:
+    from launcher.config import LauncherConfig
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -281,21 +285,45 @@ def _record_source(instance_id: str, source_id: str, game_dir: Path | None) -> N
         _LOGGER.warning("could not record feel source for %s: %s", instance_id, exc)
 
 
+@dataclass(frozen=True)
+class FeelInheritance:
+    """The source and destination chosen when the creation job was submitted."""
+
+    game_dir: Path
+    instance_id: str
+    source_id: str
+    cfg: LauncherConfig
+
+    def apply(self) -> FeelResult:
+        if not self.source_id:
+            return FeelResult(reason="no_source")
+        result = apply_feel(
+            self.source_id, self.instance_id, cfg=self.cfg, game_dir=self.game_dir
+        )
+        if result.ok:
+            _record_source(self.instance_id, self.source_id, self.game_dir)
+        return result
+
+
+def plan_inheritance(instance_id: str, *, cfg: LauncherConfig, game_dir: Path) -> FeelInheritance:
+    """Resolve even 'last played' now, before another folder or source can become active."""
+    snapshot = cfg.model_copy(deep=True)
+    source_id = resolve_default_source(snapshot, game_dir=game_dir, exclude=instance_id)
+    return FeelInheritance(game_dir, instance_id, source_id, snapshot)
+
+
 def inherit_for_new_instance(
     instance_id: str, *, cfg=None, game_dir: Path | None = None
 ) -> FeelResult:
     """Apply the configured default source to a just-created instance."""
+    from launcher import paths
+
     if cfg is None:
         from launcher import config
 
         cfg, _ = config.load()
-    source_id = resolve_default_source(cfg, game_dir=game_dir, exclude=instance_id)
-    if not source_id:
-        return FeelResult(reason="no_source")
-    result = apply_feel(source_id, instance_id, cfg=cfg, game_dir=game_dir)
-    if result.ok:
-        _record_source(instance_id, source_id, game_dir)
-    return result
+    root = game_dir or cfg.game_dir or paths.default_game_dir()
+    return plan_inheritance(instance_id, cfg=cfg, game_dir=root).apply()
 
 
 def sync_instance_feel(

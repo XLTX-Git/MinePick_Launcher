@@ -1619,29 +1619,9 @@ class SettingsPage(QWidget):
         self._update_folder_actions()
 
     def _folder_switch_block_reason(self) -> str:
-        """Why the current folder cannot change right now ('' when it can).
+        from gui.pages.instance_folders import folder_switch_block_reason
 
-        Two things make the switch unsafe: a download that is writing into the current folder's
-        ``versions/`` / ``libraries/`` / ``assets/``, and a launch (or a running game) that is reading
-        it. The download question is the launcher's one process-wide counter - the same integer the
-        quit confirmation reads - so every download path (versions, resources, Java, updates) is
-        covered by one check. The launch question is the launch button's own state: it is disabled for
-        the whole pre-launch + run worker and re-enabled only when that worker returns.
-        """
-        from launcher.net import downloader
-
-        active_downloads = downloader.active_download_count()
-        if active_downloads > 0:
-            return tr("settings.folder.busy.download", active_downloads)
-        window = self.window()
-        pages = getattr(window, "pages", None)
-        peek = getattr(pages, "peek", None)
-        if callable(peek):
-            launch_page = peek("launch")
-            launch_button = getattr(launch_page, "launch_button", None)
-            if launch_button is not None and not launch_button.isEnabled():
-                return tr("settings.folder.busy.launch")
-        return ""
+        return folder_switch_block_reason(self.window())
 
     def _update_folder_actions(self) -> None:
         """Apply the busy rule to every row and state the reason under the list."""

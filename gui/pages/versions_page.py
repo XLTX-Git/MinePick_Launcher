@@ -1031,6 +1031,7 @@ class VersionsPage(QWidget):
         self._installing_version_id = ""
         # The instance this install is creating, kept for the post-install feel inheritance.
         self._installing_instance = ""
+        self._installing_feel = None
         self._installing_failed = False
         self._installing_row: _VersionRow | None = None
         self._probe_generation = 0
@@ -2239,6 +2240,10 @@ class VersionsPage(QWidget):
         self.begin_install(version_id)
 
     def install_version_id(self, version_id: str) -> None:
+        from launcher.launch import feel
+
+        if self._installing_instance:
+            return
         # The loader (and its build) was decided in the step; the decision carrier still answers it.
         # install_selected() enters through the step as well, so every install names its instance.
         loader = self._pending_loader
@@ -2249,6 +2254,7 @@ class VersionsPage(QWidget):
         display_name = self._pending_display_name.strip() or instance_id
         cfg, _ = config.load()
         game_dir = self._game_dir()
+        inheritance = feel.plan_inheritance(instance_id, cfg=cfg, game_dir=game_dir)
         disable_keeping_focus(self.install_button)
         self.progress_row.setVisible(True)
         self.progress_bar.setRange(0, 1000)
@@ -2303,13 +2309,22 @@ class VersionsPage(QWidget):
                 )
             return result, profile_id
 
+        def finish_install() -> None:
+            # Errors do not emit versions_changed. Do not reuse their context on a later signal.
+            if self._installing_feel is inheritance:
+                self._installing_instance = ""
+                self._installing_feel = None
+                self._installing_failed = False
+            self.install_button.setEnabled(True)
+
         self._installing_instance = instance_id
+        self._installing_feel = inheritance
         run_in_background(
             do_install,
             bridge,
             on_result=self._on_installed,
             on_error=self._on_install_error,
-            on_finished=lambda: self.install_button.setEnabled(True),
+            on_finished=finish_install,
         )
 
     def open_instance_selected(self) -> None:
@@ -2470,19 +2485,20 @@ class VersionsPage(QWidget):
         """Carry the configured feel into the instance a finished install created.
 
         The download reporting flow is frozen by tests (its AST must not change), so this hangs
-        off the ``versions_changed`` signal that flow already emits. The instance id was stashed
-        by ``install_version_id`` before the worker started.
+        off the ``versions_changed`` signal that flow already emits. The folder, target id and
+        source were captured by ``install_version_id`` before the worker started.
         """
         instance_id = getattr(self, "_installing_instance", "")
         self._installing_instance = ""
+        inheritance = self._installing_feel
+        self._installing_feel = None
         failed = bool(getattr(self, "_installing_failed", False))
         self._installing_failed = False
-        if not instance_id:
+        if inheritance is None or inheritance.instance_id != instance_id:
             return
-        from launcher.launch import feel
 
         try:
-            feel_result = feel.inherit_for_new_instance(instance_id)
+            feel_result = inheritance.apply()
         except Exception:  # noqa: BLE001 - feel inheritance must never turn an install into a failure
             _log.warning(
                 "versions: could not inherit the feel settings for %s", instance_id, exc_info=True

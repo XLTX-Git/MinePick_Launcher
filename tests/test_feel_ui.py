@@ -214,6 +214,66 @@ def test_picker_search_filters_and_reports_no_match(app, ws_tmp, monkeypatch):
         window.close()
 
 
+@pytest.mark.parametrize("operation", ["install", "create"])
+def test_pending_inheritance_keeps_original_folder_and_source(app, ws_tmp, monkeypatch, operation):
+    from types import SimpleNamespace
+
+    from gui.pages import instances_page, versions_page
+    from launcher import config
+    from launcher.instances import get_instance
+
+    game = _prepare(ws_tmp, monkeypatch)
+    other = ws_tmp / "other"
+    for name in ("old", "fresh", "new"):
+        _write_version(other, name)
+    other_target = other / "versions" / "new" / "options.txt"
+    other_target.write_text("fov:0.7\n", encoding="utf-8")
+    (other / "versions" / "fresh" / "options.txt").write_text("fov:0.8\n", encoding="utf-8")
+    cfg, path = config.load()
+    cfg.new_instance_feel_mode = "last"
+    config.save(cfg, path)
+
+    pending = {}
+    if operation == "install":
+        page = versions_page.VersionsPage()
+        page._pending_instance_id = "new"
+        module = versions_page
+    else:
+        page = instances_page.InstancesPage()
+        module = instances_page
+        dialog = SimpleNamespace(
+            exec=lambda: instances_page.QDialog.DialogCode.Accepted,
+            values=lambda: ("new", "old"),
+        )
+        monkeypatch.setattr(module, "_CreateDialog", lambda parent: dialog)
+    monkeypatch.setattr(module, "run_in_background", lambda *args, **kw: pending.update(kw))
+    try:
+        if operation == "install":
+            page.install_version_id("1.20.1")
+        else:
+            page._create()
+        _write_version(game, "new")
+        # A different instance becomes the most recent viable source while the worker runs.
+        (game / "versions" / "fresh" / "options.txt").write_text("fov:0.9\n", encoding="utf-8")
+        cfg.game_dir = other
+        cfg.new_instance_feel_mode = "instance"
+        cfg.new_instance_feel_source = "fresh"
+        config.save(cfg, path)
+        if operation == "install":
+            pending["on_result"]((SimpleNamespace(failed=[], downloaded=1, skipped=0), None))
+        else:
+            pending["on_result"](get_instance("new", game))
+        assert other_target.read_text(encoding="utf-8") == "fov:0.7\n"
+        assert not get_instance("new", other).feel_from
+        assert get_instance("new", game).feel_from == "old"
+        target = game / "versions" / "new" / "options.txt"
+        assert "mouseSensitivity:0.35" in target.read_text(encoding="utf-8")
+    finally:
+        page.close()
+        page.deleteLater()
+        app.processEvents()
+
+
 def test_the_versions_changed_hook_inherits_after_a_clean_install(app, ws_tmp, monkeypatch):
     game = _prepare(ws_tmp, monkeypatch)
     _write_version(game, "new")
@@ -231,8 +291,11 @@ def test_the_versions_changed_hook_inherits_after_a_clean_install(app, ws_tmp, m
         versions_page, "set_app_status", lambda _widget, text, _level=None: messages.append(text)
     )
 
+    from launcher.launch import feel
+
     class _Stub:
         _installing_instance = "new"
+        _installing_feel = feel.plan_inheritance("new", cfg=cfg, game_dir=game)
         _installing_failed = False
 
     stub = _Stub()
@@ -243,11 +306,13 @@ def test_the_versions_changed_hook_inherits_after_a_clean_install(app, ws_tmp, m
     assert "mouseSensitivity:0.35" in written
     assert "fullscreen" not in written  # never part of the feel whitelist
     assert stub._installing_instance == ""
+    assert stub._installing_feel is None
     assert len(messages) == 1 and "old" in messages[0]
 
     # A partial download keeps its own error message: the feel still lands, but no status override.
     _write_version(game, "partial")
     _Stub._installing_instance = "partial"
+    _Stub._installing_feel = feel.plan_inheritance("partial", cfg=cfg, game_dir=game)
     _Stub._installing_failed = True
     stub2 = _Stub()
     versions_page.VersionsPage._inherit_feel_after_install(stub2)
