@@ -951,6 +951,7 @@ def create_instance(
     game_dir: Path,
     *,
     cache_dir: Path | None = None,
+    staging_dir: Path | None = None,
 ) -> Instance:
     """Create an instance by copying an installed profile under a new id.
 
@@ -964,6 +965,8 @@ def create_instance(
     target = instance_dir(game_dir, name)
     if target.exists():
         raise InstancesError(tr_core("instances.exists", name))
+    if staging_dir is not None:
+        target = staging_dir
     gp = paths.GamePaths(game_dir)
     source = gp.version_dir(version_id)
     if not source.is_dir():
@@ -982,7 +985,13 @@ def create_instance(
         json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    version = load_version_json(name, versions_dir=gp.versions_dir, cache_dir=cache_dir)
+    # A staged copy is not yet discoverable under versions/. Resolve its source chain
+    # there and use the new id for the copy's default jar name.
+    if staging_dir is None:
+        version = load_version_json(name, versions_dir=gp.versions_dir, cache_dir=cache_dir)
+    else:
+        version = load_version_json(version_id, versions_dir=gp.versions_dir, cache_dir=cache_dir)
+        version = version.model_copy(update={"id": name})
     dest_jar = target / version.client_jar_name
     for candidate in (source / (version_id + ".jar"), source / version.client_jar_name):
         if candidate.is_file():
@@ -992,7 +1001,7 @@ def create_instance(
         # A loader profile keeps no jar of its own: fill it from the parent version
         from launcher.mods.installer import _copy_game_jar
 
-        _copy_game_jar(name, game_dir)
+        _copy_game_jar(name, game_dir, profile_dir=target)
 
     # The icon follows a copy: a rule name is metadata only, a custom picture is copied into the new
     # folder (the same relative name keeps pointing at it). A picture that cannot be copied falls
@@ -1172,31 +1181,29 @@ def export_instance(
 def import_instance(
     zip_path: Path, game_dir: Path, *, new_name: str | None = None
 ) -> Instance:
-    """Import an instance from a zip: extract into the instance folder and write metadata."""
-    with zipfile.ZipFile(zip_path) as zf:
-        names = zf.namelist()
-        if INSTANCE_META_FILENAME not in names:
-            raise InstancesError(tr_core("instances.import_invalid"))
-        try:
-            meta = Instance.model_validate(json.loads(zf.read(INSTANCE_META_FILENAME)))
-        except (json.JSONDecodeError, ValueError) as exc:
-            raise InstancesError(tr_core("instances.import_invalid")) from exc
-        name = validate_name(new_name or meta.display_name or meta.id)
-        target = instance_dir(game_dir, name)
-        if target.exists():
-            raise InstancesError(tr_core("instances.dir_exists", str(target)))
-        target.mkdir(parents=True)
-        for entry in names:
-            if entry == INSTANCE_META_FILENAME or entry.endswith(("/", "\\")):
-                continue
-            rel = Path(entry)
-            if ".." in rel.parts:  # zip-slip protection
-                raise InstancesError(tr_core("instances.import_invalid"))
-            dest = target / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(entry) as src, dest.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
+    """Publish the instance only after its files, profile and sidecar are ready."""
+    from launcher.modpack import ModpackError, archive
 
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            members = archive.preflight_members(zf)
+            meta = Instance.model_validate(json.loads(zf.read(INSTANCE_META_FILENAME)))
+            # The archived id also becomes a source path when the jar is renamed.
+            if "/" in archive.checked_relative(meta.id):
+                raise InstancesError(tr_core("instances.import_invalid"))
+            name = validate_name(new_name or meta.display_name or meta.id)
+            target = instance_dir(game_dir, name)
+            if target.exists():
+                raise InstancesError(tr_core("instances.dir_exists", str(target)))
+            files = [(m, rel) for m, rel in members if rel != INSTANCE_META_FILENAME]
+            with archive.staged_directory(target) as stage:
+                archive.extract_members(zf, files, stage)
+                return _finish_import(meta, name, stage)
+    except (KeyError, ValueError, zipfile.BadZipFile, ModpackError) as exc:
+        raise InstancesError(tr_core("instances.import_invalid")) from exc
+
+
+def _finish_import(meta: Instance, name: str, target: Path) -> Instance:
     # The zip may carry the source ids in file names; align them with the import name. The profile
     # is found under any JSON name (a hand-made ``version.json`` is a profile too) and normalised to
     # the official <name>.json so the folder name and the profile id agree.

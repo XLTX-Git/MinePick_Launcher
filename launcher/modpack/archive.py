@@ -31,7 +31,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
+import tempfile
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from launcher.i18n import tr_core
@@ -64,6 +68,74 @@ def member_target(dest: Path, name: str) -> Path:
     if target is None:
         raise ModpackError(tr_core("modpack.unsafe_path", name))
     return target
+
+
+def checked_relative(name: str) -> str:
+    """Validate a portable relative name, including names left after stripping a prefix."""
+    if not isinstance(name, str):
+        raise ModpackError(tr_core("modpack.unsafe_path", "?"))
+    name = name.replace("\\", "/")
+    if "\x00" in name or any(part.rstrip(" ") == ".." for part in name.split("/")):
+        raise ModpackError(tr_core("modpack.unsafe_path", name))
+    return validate_member(name)
+
+
+def preflight_members(
+    zf: zipfile.ZipFile, *, strip_root: bool = False
+) -> list[tuple[zipfile.ZipInfo, str]]:
+    """Check the whole archive, including ignored entries, before opening payloads."""
+    plan = []
+    for member in zf.infolist():
+        name = checked_relative(member.orig_filename)
+        attrs = member.external_attr
+        if stat.S_ISLNK(attrs >> 16) or attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ModpackError(tr_core("modpack.unsafe_path", name))
+        if strip_root and "/" in name:
+            _, name = name.split("/", 1)
+            if not name:
+                continue
+            name = checked_relative(name)
+        plan.append((member, name))
+    return plan
+
+
+def extract_members(
+    zf: zipfile.ZipFile, plan: list[tuple[zipfile.ZipInfo, str]], dest: Path
+) -> None:
+    targets = [(member, member_target(dest, name)) for member, name in plan]
+    for member, target in targets:
+        if member.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(member) as source, target.open("wb") as sink:
+            shutil.copyfileobj(source, sink)
+
+
+@contextmanager
+def staged_directory(target: Path, *, replace_existing: bool = False) -> Iterator[Path]:
+    """Publish a complete tree by same-volume rename. Only a broken Java install may be replaced."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=".minepick-", dir=target.parent))
+    stage = scratch / target.name
+    previous = scratch / ".previous"
+    try:
+        stage.mkdir()
+        yield stage
+        if target.exists():
+            if not replace_existing:
+                raise FileExistsError(target)
+            target.rename(previous)
+        try:
+            stage.rename(target)
+        except OSError:
+            if previous.exists():
+                previous.rename(target)
+            raise
+    finally:
+        # Keep the backup available for recovery if even restoring its name was refused.
+        if not (stage.exists() and previous.exists()):
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 def open_zip(path: Path) -> zipfile.ZipFile:

@@ -126,14 +126,15 @@ def download_installer(
     return dest
 
 
-def _copy_game_jar(created_id: str, game_dir: Path) -> None:
+def _copy_game_jar(created_id: str, game_dir: Path, *, profile_dir: Path | None = None) -> None:
     """Copy the parent version's game jar into the profile directory (official layout: versions/<profile id>/<profile id>.jar).
 
     Loader installers only write the profile JSON (inheritsFrom the parent version), not the game jar;
     but our launch classpath looks under versions/<id>/<id>.jar, so we have to fill it in ourselves.
     """
     gp = launcher_paths.GamePaths(game_dir)
-    profile_file = version_json_path(gp.version_dir(created_id))
+    profile_dir = profile_dir or gp.version_dir(created_id)
+    profile_file = version_json_path(profile_dir)
     if profile_file is None:
         return
     try:
@@ -157,7 +158,7 @@ def _copy_game_jar(created_id: str, game_dir: Path) -> None:
             Path(client["path"]).name if client.get("path") else parent_id + ".jar"
         )
     parent_jar = gp.version_dir(parent_id) / parent_jar_name
-    dest = gp.version_dir(created_id) / (created_id + ".jar")
+    dest = profile_dir / (created_id + ".jar")
     if parent_jar.exists() and not dest.exists():
         shutil.copyfile(parent_jar, dest)
 

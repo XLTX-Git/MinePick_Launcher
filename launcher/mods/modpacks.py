@@ -118,6 +118,9 @@ def install_modpack(
     progress: Callable[[DownloadProgress], None] | None = None,
 ) -> ModpackInfo:
     """Download and install a modpack: auto-install the loader, create an instance, install files."""
+    from launcher.instances import instance_dir
+    from launcher.modpack import ModpackError, archive
+
     cache_dir = cache_dir or (launcher_paths.launcher_dir() / "cache")
     versions = fetch_versions(slug)
     if not versions:
@@ -133,11 +136,20 @@ def install_modpack(
             cache_dir / "modpacks" / (slug + "-" + candidate.version_id + ".mrpack")
         )
         _download_direct(file.url, mrpack_path)
-        with zipfile.ZipFile(mrpack_path) as zf:
-            index = json.loads(zf.read("modrinth.index.json"))
-            overrides_data = {
-                n: zf.read(n) for n in zf.namelist() if n.startswith("overrides/")
-            }
+        try:
+            with zipfile.ZipFile(mrpack_path) as zf:
+                members = archive.preflight_members(zf)
+                overrides = [
+                    (member, archive.checked_relative(name.removeprefix("overrides/")))
+                    for member, name in members
+                    if name.startswith("overrides/") and name != "overrides/"
+                ]
+                index = json.loads(zf.read("modrinth.index.json"))
+                for entry in index.get("files", []):
+                    entry["path"] = archive.checked_relative(entry.get("path") or "")
+                overrides_data = {rel: zf.read(member) for member, rel in overrides}
+        except (ModpackError, zipfile.BadZipFile) as exc:
+            raise ModsError(str(exc)) from exc
         return index, overrides_data
 
     if mod_version_id:
@@ -168,6 +180,9 @@ def install_modpack(
     loader, loader_version, minecraft = _loader_from_deps(deps)
     if not minecraft:
         raise ModsError(tr_core("mods.pack_mc_missing"))
+    for component in (minecraft, loader_version):
+        if component and (component in (".", "..") or any(c in component for c in "/\\:")):
+            raise ModsError(tr_core("modpack.unsafe_path", component))
     gp = launcher_paths.GamePaths(game_dir)
     installed = {p.name for p in gp.versions_dir.iterdir()} if gp.versions_dir.exists() else set()
     if minecraft not in installed and loader in ("forge", "neoforge"):
@@ -182,16 +197,35 @@ def install_modpack(
     try:
         instance_name = validate_name(pack_name)
     except Exception:  # noqa: BLE001 - fall back to the default name when the name is invalid
-        instance_name = default_instance_name(base_id)
-    from launcher.instances import list_instances
-
-    if instance_name in list_instances():
-        raise ModsError(tr_core("mods.instance_exists", instance_name))
-    create_instance(instance_name, base_id, game_dir, cache_dir=cache_dir)
-
-    from launcher.instances import instance_dir
+        instance_name = validate_name(default_instance_name(base_id))
 
     target = instance_dir(game_dir, instance_name)
+    if target.exists():
+        raise ModsError(tr_core("mods.instance_exists", instance_name))
+    try:
+        with archive.staged_directory(target) as stage:
+            create_instance(instance_name, base_id, game_dir, cache_dir=cache_dir, staging_dir=stage)
+            count = _install_pack_files(stage, index, overrides_data, progress)
+    except ModpackError as exc:
+        raise ModsError(str(exc)) from exc
+
+    return ModpackInfo(
+        name=pack_name,
+        version=picked.version_number,
+        loader=loader,
+        loader_version=loader_version,
+        minecraft=minecraft,
+        files_count=count,
+        instance_name=instance_name,
+    )
+
+
+def _install_pack_files(
+    target: Path, index: dict, overrides_data: dict[str, bytes],
+    progress: Callable[[DownloadProgress], None] | None,
+) -> int:
+    from launcher.modpack.archive import member_target
+
     tasks: list[DownloadTask] = []
     for entry in index.get("files", []):
         env = entry.get("env") or {}
@@ -205,7 +239,7 @@ def install_modpack(
         tasks.append(
             DownloadTask(
                 url=urls[0],
-                dest=target / rel,
+                dest=member_target(target, rel),
                 sha1=hashes.get("sha1"),
                 size=int(entry.get("fileSize") or 0) or None,
             )
@@ -214,24 +248,13 @@ def install_modpack(
     if result.failed:
         raise ModsError(tr_core("mods.pack_files_failed", len(result.failed)))
 
-    # merge overrides (strip the prefix)
+    # The prefix was stripped and checked during preflight.
     for name, data in overrides_data.items():
-        rel = name[len("overrides/") :]
-        if not rel:
-            continue
-        dest = target / rel
+        dest = member_target(target, name)
         if name.endswith("/"):
             dest.mkdir(parents=True, exist_ok=True)
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
 
-    return ModpackInfo(
-        name=pack_name,
-        version=picked.version_number,
-        loader=loader,
-        loader_version=loader_version,
-        minecraft=minecraft,
-        files_count=len(tasks),
-        instance_name=instance_name,
-    )
+    return len(tasks)

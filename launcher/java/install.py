@@ -179,26 +179,22 @@ def fetch_assets(
     return assets
 
 
-def _extract_zip(zip_path: Path, target_dir: Path) -> None:
-    """Extract the zip to the target directory, stripping the zip's top-level directory (Adoptium package layout)."""
-    target_dir.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(zip_path) as zf:
-        for member in zf.infolist():
-            parts = member.filename.split("/")
-            rel = "/".join(parts[1:]) if len(parts) > 1 and parts[0] else member.filename
-            if not rel:
-                continue
-            dest = target_dir / rel
-            if member.is_dir():
-                dest.mkdir(parents=True, exist_ok=True)
-                continue
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(member) as src, dest.open("wb") as dst:
-                while True:
-                    chunk = src.read(64 * 1024)
-                    if not chunk:
-                        break
-                    dst.write(chunk)
+def _extract_zip(
+    zip_path: Path, target_dir: Path, *, check: Callable[[Path], None] | None = None
+) -> None:
+    """Check the Adoptium wrapper and stripped names before staging a runtime."""
+    from launcher.modpack import ModpackError, archive
+
+    replace_existing = target_dir.exists()
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            plan = archive.preflight_members(zf, strip_root=True)
+            with archive.staged_directory(target_dir, replace_existing=replace_existing) as stage:
+                archive.extract_members(zf, plan, stage)
+                if check is not None:
+                    check(stage)
+    except (ModpackError, zipfile.BadZipFile, OSError) as exc:
+        raise JavaError(tr_core("java.archive_corrupt", str(exc))) from exc
 
 
 def list_managed_runtimes(
@@ -271,10 +267,7 @@ def install_java(
         probed = probe_java_major(existing, probe_dir=probe_dir)
         if probed is not None:
             return JavaRuntime(path=existing, major=probed.major, provider="managed", version=probed.version)
-        # The directory exists but its java does not run (a half-extracted or corrupted install). It used
-        # to be handed back as a working runtime, which then failed at launch with no explanation. Drop
-        # it and install again.
-        shutil.rmtree(target_dir, ignore_errors=True)
+        # Leave a broken installation in place until its replacement passes the probe.
 
     assets = fetch_assets(major, platform=platform, client=client)
     if not assets:
@@ -330,15 +323,18 @@ def install_java(
         if broken is not None:
             raise JavaError(tr_core("java.archive_corrupt", broken))
 
-    _extract_zip(zip_path, target_dir)
-    java_path = target_dir / "bin" / exe_name
-    if not java_path.exists():
-        shutil.rmtree(target_dir, ignore_errors=True)
-        raise JavaError(tr_core("java.extract_failed", str(java_path)))
-    probed = probe_java_major(java_path, probe_dir=probe_dir)
-    if probed is None:
-        # Installed but unable to start: remove it so the next attempt is a clean download instead of a
-        # runtime the launcher keeps offering.
-        shutil.rmtree(target_dir, ignore_errors=True)
-        raise JavaError(tr_core("java.probe_failed", str(java_path)))
-    return JavaRuntime(path=java_path, major=probed.major, provider="managed", version=probed.version)
+    runtime = None
+
+    def check_runtime(stage: Path) -> None:
+        nonlocal runtime
+        candidate = stage / "bin" / exe_name
+        if not candidate.is_file():
+            raise JavaError(tr_core("java.extract_failed", str(existing)))
+        probed = probe_java_major(candidate, probe_dir=probe_dir)
+        if probed is None:
+            raise JavaError(tr_core("java.probe_failed", str(existing)))
+        runtime = JavaRuntime(path=existing, major=probed.major, provider="managed", version=probed.version)
+
+    _extract_zip(zip_path, target_dir, check=check_runtime)
+    assert runtime is not None
+    return runtime
