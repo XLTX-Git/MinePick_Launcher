@@ -1530,12 +1530,8 @@ class SettingsPage(QWidget):
         new_password = self._prompt_new_password()
         if new_password is None:
             return
-        secure.set_password(current)
-        store = AccountStore()
         try:
-            accounts = store.load()
-            secure.create_vault(new_password)
-            store.save(accounts)
+            AccountStore().change_password(current, new_password)
         except Exception as exc:  # noqa: BLE001
             set_app_status(self, tr("settings.encrypt.msg.failed", str(exc)), "error")
             return

@@ -36,6 +36,7 @@ import json
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 
 from launcher import paths
@@ -48,14 +49,36 @@ CIPHER_PREFIX = "enc:v1:"
 
 _logger = logging.getLogger(__name__)
 _password: str | None = None
+vault_lock = threading.RLock()
 
 
 class VaultError(Exception):
     """Token vault error (user-facing message)."""
 
 
-def _vault_path() -> Path:
-    return paths.launcher_dir() / VAULT_FILENAME
+def _vault_path(*, for_write: bool = False) -> Path:
+    """Finish a committed password change if the process stopped between replacements."""
+    path = paths.launcher_dir() / VAULT_FILENAME
+    pending = path.with_name(path.name + ".pending")
+    with vault_lock:
+        if pending.exists():
+            from launcher.auth.storage import ACCOUNTS_FILENAME
+
+            accounts = path.with_name(ACCOUNTS_FILENAME)
+            if accounts.exists():
+                data = json.loads(accounts.read_text(encoding="utf-8"))
+                staged = json.loads(pending.read_text(encoding="utf-8"))
+                if data.get("vault_salt") == staged["salt"]:
+                    try:
+                        pending.replace(path)
+                    except OSError:
+                        # The new accounts are already committed. A Windows file lock must
+                        # not prevent reads, but a writer must finish recovery first.
+                        if for_write:
+                            raise
+                        _logger.warning("Vault promotion deferred: %s", path, exc_info=True)
+                        return pending
+    return path
 
 
 def vault_exists() -> bool:
@@ -77,11 +100,9 @@ def _derive(password: str, salt: bytes) -> tuple[bytes, bytes]:
     return base64.urlsafe_b64encode(key), verifier
 
 
-def create_vault(password: str) -> Path:
-    """Create a new vault (overwriting the old one) and cache the password in memory."""
+def _write_vault(vault_path: Path, password: str) -> tuple[bytes, str]:
     salt = os.urandom(16)
-    _key, verifier = _derive(password, salt)
-    vault_path = _vault_path()
+    key, verifier = _derive(password, salt)
     vault_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "version": 1,
@@ -90,8 +111,18 @@ def create_vault(password: str) -> Path:
         "verifier": base64.b64encode(verifier).decode("ascii"),
     }
     tmp = vault_path.with_name(vault_path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    with tmp.open("w", encoding="utf-8", newline="") as stream:
+        json.dump(payload, stream, ensure_ascii=False, indent=2)
+        stream.flush()
+        os.fsync(stream.fileno())
     tmp.replace(vault_path)
+    return key, payload["salt"]
+
+
+def create_vault(password: str) -> Path:
+    """Create a new vault (overwriting the old one) and cache the password in memory."""
+    vault_path = _vault_path(for_write=True)
+    _write_vault(vault_path, password)
     set_password(password)
     return vault_path
 
@@ -184,13 +215,13 @@ def _fernet_key() -> bytes:
     return key
 
 
-def encrypt_token_blob(plaintext: str) -> str:
+def encrypt_token_blob(plaintext: str, *, key: bytes | None = None) -> str:
     """Encrypt a token JSON string -> enc:v1:<b64>."""
     try:
         from cryptography.fernet import Fernet
     except ImportError as exc:  # pragma: no cover
         raise VaultError(tr_core("vault.dependency_missing")) from exc
-    token = Fernet(_fernet_key()).encrypt(plaintext.encode("utf-8"))
+    token = Fernet(key if key is not None else _fernet_key()).encrypt(plaintext.encode("utf-8"))
     return CIPHER_PREFIX + base64.b64encode(token).decode("ascii")
 
 

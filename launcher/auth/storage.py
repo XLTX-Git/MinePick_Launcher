@@ -27,11 +27,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from launcher import paths
+from launcher.auth import secure
 from launcher.auth.models import Account
 
 ACCOUNTS_FILENAME = "accounts.json"
@@ -42,6 +44,10 @@ class AccountStore:
         self.path = path or paths.launcher_dir() / ACCOUNTS_FILENAME
 
     def load(self) -> dict[str, Account]:
+        with secure.vault_lock:
+            return self._load()
+
+    def _load(self) -> dict[str, Account]:
         if not self.path.exists():
             return {}
         raw = json.loads(self.path.read_text(encoding="utf-8"))
@@ -74,26 +80,55 @@ class AccountStore:
         return accounts
 
     def save(self, accounts: dict[str, Account]) -> Path:
+        with secure.vault_lock:
+            secure._vault_path(for_write=True)
+            return self._save(accounts)
+
+    def change_password(self, current: str, new: str) -> None:
+        """Commit the new ciphertext and its vault selector in one accounts.json replace."""
+        if self.path != paths.launcher_dir() / ACCOUNTS_FILENAME:
+            raise ValueError("Only the launcher account store can rotate the shared vault")
+        with secure.vault_lock:
+            if not secure.unlock_vault(current):
+                from launcher.i18n import tr_core
+
+                raise secure.VaultError(tr_core("vault.wrong_password"))
+            accounts = self._load()
+            vault = secure._vault_path(for_write=True)
+            pending = vault.with_name(vault.name + ".pending")
+            key, salt = secure._write_vault(pending, new)
+            self._save(accounts, key=key, vault_salt=salt)
+            secure.set_password(new)
+            secure._vault_path()  # promote now or finish on the next read after a lock
+
+    def _save(
+        self, accounts: dict[str, Account], *, key: bytes | None = None, vault_salt: str = ""
+    ) -> Path:
         from launcher import config as config_mod
         from launcher.auth.secure import encrypt_token_blob
 
         cfg, _ = config_mod.load()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload_accounts: dict[str, dict] = {}
-        for key, account in accounts.items():
+        for account_id, account in accounts.items():
             dump = account.model_dump(mode="json")
             if (
-                cfg.token_encryption
+                (cfg.token_encryption or key is not None)
                 and account.type == "microsoft"
                 and account.tokens is not None
             ):
                 blob = json.dumps(dump.pop("tokens"), ensure_ascii=False)
-                dump["tokens_enc"] = encrypt_token_blob(blob)
+                dump["tokens_enc"] = encrypt_token_blob(blob, key=key)
             else:
                 dump.pop("tokens_enc", None)
-            payload_accounts[key] = dump
+            payload_accounts[account_id] = dump
         payload = {"version": 1, "accounts": payload_accounts}
+        if vault_salt:
+            payload["vault_salt"] = vault_salt
         tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        with tmp.open("w", encoding="utf-8", newline="") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
         tmp.replace(self.path)
         return self.path
