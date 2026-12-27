@@ -34,6 +34,100 @@ def _isolated_key_state(monkeypatch):
     cf.reset_session_state()
 
 
+def test_credentials_are_scoped_to_api_requests_in_the_shared_pool(monkeypatch, ws_tmp):
+    from launcher.meta import manifest
+    from launcher.modpack import curseforge_source
+    from launcher.modpack.model import PackFile
+    from launcher.mods import modrinth
+
+    monkeypatch.setattr(cf, "effective_api_key", lambda: "test-key")
+    seen = []
+
+    def respond(request):
+        # An overlapping service can borrow this pool even while the API call is in flight.
+        assert "x-api-key" not in pool.headers
+        seen.append((request.url.host, request.headers.get("x-api-key")))
+        if request.url.host == "files.example.invalid":
+            return httpx.Response(302, headers={"Location": "https://cdn.example.invalid/a.jar"})
+        if request.url.host == "cdn.example.invalid":
+            return httpx.Response(200, content=b"file")
+        if request.url.path == "/v1/mods/7/files/9":
+            return httpx.Response(200, json={"data": {
+                "fileName": "a.jar", "downloadUrl": "https://files.example.invalid/a.jar",
+            }})
+        if request.url.path == "/v1/fingerprints":
+            return httpx.Response(200, json={"data": {"exactMatches": []}})
+        return httpx.Response(200, json={"data": []})
+
+    pool = manifest._SharedHttpClient(transport=httpx.MockTransport(respond), follow_redirects=True)
+    monkeypatch.setattr(manifest, "_shared_client", pool)
+    try:
+        cf.search_projects("test")
+        cf.list_files(7)
+        cf.fetch_mod(7)
+        cf.match_fingerprint(42)
+        file = curseforge_source.resolve_file(PackFile(project_id=7, file_id=9))
+        assert cf.download_file(file, ws_tmp).read_bytes() == b"file"
+        assert modrinth._client() is pool
+        modrinth._client().get("https://api.modrinth.com/v2/project/test")
+        assert seen == [("api.curseforge.com", "test-key")] * 5 + [
+            ("files.example.invalid", None),
+            ("cdn.example.invalid", None),
+            ("api.modrinth.com", None),
+        ]
+        assert "x-api-key" not in pool.headers
+        assert not pool.is_closed
+    finally:
+        manifest.reset_http_client()
+    assert pool.is_closed
+
+
+def test_authenticated_redirect_never_forwards_the_key(monkeypatch):
+    monkeypatch.setattr(cf, "effective_api_key", lambda: "test-key")
+    seen = []
+
+    def respond(request):
+        seen.append((request.url.host, request.headers.get("x-api-key")))
+        if request.url.host == "api.curseforge.com":
+            return httpx.Response(302, headers={"Location": "https://other.example.invalid/"})
+        return httpx.Response(200, json={"data": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=True)
+    monkeypatch.setattr(cf, "_new_client", lambda: client)
+    with pytest.raises(ModsError):
+        cf.search_projects("test")
+    assert seen == [("api.curseforge.com", "test-key")]
+    assert "x-api-key" not in client.headers
+    assert client.is_closed
+
+
+def test_file_transfer_drops_even_a_borrowed_clients_default_key(ws_tmp):
+    seen = []
+
+    def respond(request):
+        seen.append(request.headers.get("x-api-key"))
+        return httpx.Response(200, content=b"file")
+
+    with httpx.Client(
+        transport=httpx.MockTransport(respond), headers={"x-api-key": "borrowed"}
+    ) as client:
+        file = cf.CfFile(id=7, name="a.jar", url="https://cdn.example.invalid/a.jar", size=4)
+        cf.download_file(file, ws_tmp, client=client)
+        assert seen == [None]
+        assert client.headers["x-api-key"] == "borrowed"
+        assert not client.is_closed
+
+
+def test_cdn_denial_does_not_reject_the_api_key(monkeypatch, ws_tmp):
+    monkeypatch.setattr(cf, "effective_api_key", lambda: "test-key")
+    file = cf.CfFile(id=7, name="a.jar", url="https://cdn.example.invalid/a.jar", size=4)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(403))) as client:
+        with pytest.raises(ModsError):
+            cf.download_file(file, ws_tmp, client=client)
+        assert cf.available()
+        assert not client.is_closed
+
+
 def test_loader_ids_include_quilt() -> None:
     assert cf.LOADER_IDS["quilt"] == 5
     assert cf.LOADER_IDS["fabric"] == 4

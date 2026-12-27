@@ -18,7 +18,7 @@
 
 A manifest names ``projectID``/``fileID`` only; the download URL, the real file name and the size
 have to be asked for. There is no public "one file" call in :mod:`launcher.mods.curseforge`, so this
-module uses that module's own request helpers (``_client`` / ``_get`` / ``_check``) rather than a
+module uses that module's own request helpers (``_get`` / ``_check``) rather than a
 second HTTP stack: the API key gate, the 401/403 latch, the retry policy, the concurrency slots and
 :func:`launcher.mods.curseforge.download_file` all stay exactly the ones the resources page uses.
 
@@ -41,7 +41,7 @@ from launcher.mods.curseforge import CfFile
 from launcher.mods.loaders import ModsError
 
 #: ``/v1/mods/{project}/files/{file}``: one file's metadata (name, size, download URL).
-FILE_ENDPOINT = "/v1/mods/{project}/files/{file}"
+FILE_ENDPOINT = "mods/{project}/files/{file}"
 #: Where a CurseForge file is placed. The manifest carries no path, and the file endpoint does not
 #: report the project's class, so the extension is the honest available signal: a jar is a mod, a
 #: zip is a resource pack.
@@ -52,24 +52,12 @@ def _key_missing() -> CurseforgeKeyMissing:
     return CurseforgeKeyMissing(tr_core("modpack.cf_key_missing"))
 
 
-def _client():
-    """A key-gated client, with "no key" translated into this feature's own message."""
-    try:
-        return curseforge._client()
-    except ModsError as exc:  # the only reason _client() refuses is the key gate
-        raise _key_missing() from exc
-
-
 def resolve_file(pack_file: PackFile, *, client=None) -> CfFile:
     """Ask the API what ``projectID``/``fileID`` really is: file name, size and download URL."""
-    own = client is None
-    if own:
-        client = _client()
     try:
         response = curseforge._get(
             client,
-            curseforge.CURSEFORGE_API
-            + FILE_ENDPOINT.format(project=pack_file.project_id, file=pack_file.file_id),
+            FILE_ENDPOINT.format(project=pack_file.project_id, file=pack_file.file_id),
         )
         payload = curseforge._check(
             response,
@@ -87,9 +75,6 @@ def resolve_file(pack_file: PackFile, *, client=None) -> CfFile:
         if curseforge.key_status() != curseforge.KEY_STATUS_SET:
             raise _key_missing() from exc
         raise ModpackError(str(exc)) from exc
-    finally:
-        if own:
-            client.close()
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
         raise ModpackError(

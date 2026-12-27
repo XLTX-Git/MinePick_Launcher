@@ -192,11 +192,24 @@ def _require_key() -> str:
     return key
 
 
-def _client() -> httpx.Client:
-    key = _require_key()  # refuse before touching the shared pool, so "no key" costs no request
-    client = _new_client()
-    client.headers["x-api-key"] = key
-    return client
+def _api_request(
+    client: httpx.Client | None, method: str, endpoint: str, **kwargs
+) -> httpx.Response:
+    """Authenticate one request on the fixed API origin. Injected clients supply their own auth."""
+    headers = {"x-api-key": _require_key()} if client is None else None
+    active = _new_client() if client is None else client
+    try:
+        response = active.request(
+            method, f"{CURSEFORGE_API}/v1/{endpoint}",
+            headers=headers, follow_redirects=False, **kwargs,
+        )
+        # HTTPX can forward custom headers on redirects. Never follow one with the API key.
+        if response.is_redirect:
+            response.raise_for_status()
+        return response
+    finally:
+        if client is None:
+            active.close()
 
 
 def _check(resp: httpx.Response, message: str) -> dict:
@@ -223,7 +236,7 @@ def _retry_delay(attempt: int) -> float:
 
 
 def _get(
-    client: httpx.Client, url: str, *, params: dict[str, str] | None = None
+    client: httpx.Client | None, endpoint: str, *, params: dict[str, str] | None = None
 ) -> httpx.Response:
     """GET with one concurrency slot and at most :data:`MAX_ATTEMPTS` attempts.
 
@@ -235,7 +248,7 @@ def _get(
         attempt = 1
         while True:
             try:
-                resp = client.get(url, params=params)
+                resp = _api_request(client, "GET", endpoint, params=params)
             except httpx.TransportError:
                 if attempt >= MAX_ATTEMPTS:
                     raise
@@ -264,9 +277,6 @@ def search_projects(
     ``offset``/``limit`` page the results, and the returned ``SearchHits`` carries ``totalCount``
     from the pagination block for the next-page decision.
     """
-    own = client is None
-    if own:
-        client = _client()
     sort_field = SORT_FIELDS.get(sort, SORT_FIELDS["relevance"])
     params = {
         "gameId": str(GAME_ID),
@@ -282,13 +292,10 @@ def search_projects(
     if loader and kind == "mod":
         params["modLoaderType"] = str(LOADER_IDS.get(loader, 0))
     try:
-        resp = _get(client, CURSEFORGE_API + "/v1/mods/search", params=params)
+        resp = _get(client, "mods/search", params=params)
         payload = _check(resp, tr_core("mods.search_failed"))
     except httpx.HTTPError as exc:
         raise ModsError(tr_core("mods.search_failed", describe_network_error(exc))) from exc
-    finally:
-        if own:
-            client.close()
     hits: list[ModSearchHit] = []
     for m in payload.get("data", []):
         if not isinstance(m, dict):
@@ -327,24 +334,16 @@ def list_files(
     client: httpx.Client | None = None,
 ) -> list[CfFile]:
     """List project files (release versions with a download URL only), newest first."""
-    own = client is None
-    if own:
-        client = _client()
     params: dict[str, str] = {}
     if game_version:
         params["gameVersion"] = game_version
     if loader:
         params["modLoaderType"] = str(LOADER_IDS.get(loader, 0))
     try:
-        resp = _get(
-            client, CURSEFORGE_API + "/v1/mods/" + str(mod_id) + "/files", params=params
-        )
+        resp = _get(client, f"mods/{mod_id}/files", params=params)
         payload = _check(resp, tr_core("mods.versions_failed"))
     except httpx.HTTPError as exc:
         raise ModsError(tr_core("mods.versions_failed", describe_network_error(exc))) from exc
-    finally:
-        if own:
-            client.close()
     files: list[CfFile] = []
     for f in payload.get("data", []):
         if not isinstance(f, dict) or f.get("releaseType") != 1:
@@ -387,19 +386,16 @@ def match_fingerprint(fingerprint: int, *, client: httpx.Client | None = None) -
     The answer is authoritative in a way a name search is not: the fingerprint is computed from the
     bytes, so a renamed jar still resolves and a same-named different file does not.
     """
-    own = client is None
-    active = client or _client()
     try:
-        response = active.post(CURSEFORGE_API + "/v1/fingerprints", json={"fingerprints": [int(fingerprint)]})
+        response = _api_request(
+            client, "POST", "fingerprints", json={"fingerprints": [int(fingerprint)]}
+        )
         if response.status_code == 400:
             return None  # CurseForge rejects unknown fingerprints with a 400
         response.raise_for_status()
         payload = response.json()
     except (httpx.HTTPError, ValueError):
         return None
-    finally:
-        if own:
-            active.close()
     matches = ((payload or {}).get("data") or {}).get("exactMatches") or []
     for match in matches:
         if isinstance(match, dict):
@@ -409,19 +405,20 @@ def match_fingerprint(fingerprint: int, *, client: httpx.Client | None = None) -
 
 def fetch_mod(mod_id: int, *, client: httpx.Client | None = None) -> dict | None:
     """One CurseForge project, for the title and logo a lobby row shows."""
-    own = client is None
-    active = client or _client()
     try:
-        response = active.get(f"{CURSEFORGE_API}/v1/mods/{int(mod_id)}")
+        response = _api_request(client, "GET", f"mods/{int(mod_id)}")
         response.raise_for_status()
         payload = response.json()
     except (httpx.HTTPError, ValueError):
         return None
-    finally:
-        if own:
-            active.close()
     data = (payload or {}).get("data")
     return data if isinstance(data, dict) else None
+
+
+def _without_api_key(request: httpx.Request) -> httpx.Request:
+    """Remove even an injected client's default key from this file request only."""
+    request.headers.pop("x-api-key", None)
+    return request
 
 
 def download_file(
@@ -442,19 +439,19 @@ def download_file(
     (the ``.part`` file is truncated first), while a 403/404 fails at once. The request holds one
     concurrency slot for the whole transfer, so a bulk download cannot starve the metadata calls.
     """
-    own = client is None
-    if own:
-        client = _client()
     name = cf_file.name or str(cf_file.id) + ".jar"
     target = Path(dest) if dest is not None else Path(target_dir) / name
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".part")
+    own = client is None
+    if own:
+        client = _new_client()
     try:
         attempt = 1
         while True:
             try:
                 with _request_slots, client.stream(
-                    "GET", cf_file.url, follow_redirects=True
+                    "GET", cf_file.url, auth=_without_api_key, follow_redirects=True
                 ) as resp:
                     resp.raise_for_status()
                     total = int(resp.headers.get("content-length") or 0)
@@ -477,9 +474,6 @@ def download_file(
                 return target
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
-                if status in (401, 403):
-                    _mark_key_rejected()
-                    raise ModsError(tr_core("mods.cf_key_invalid")) from exc
                 if not _retryable_status(status) or attempt >= MAX_ATTEMPTS:
                     raise ModsError(
                         tr_core("mods.download_failed", describe_network_error(exc))
