@@ -19,9 +19,10 @@ import hashlib
 import time
 
 import httpx
+import pytest
 import respx
 
-from launcher.net.downloader import Downloader, DownloadTask
+from launcher.net.downloader import DownloadCancelled, Downloader, DownloadTask
 
 
 def _sha1(data: bytes) -> str:
@@ -376,9 +377,112 @@ def _range_transport(data: bytes, fail_ranges: object = (), fail_times: int = 1)
                 return httpx.Response(500)
         if first > last or first >= len(data):
             return httpx.Response(416)
-        return httpx.Response(206, content=data[first:last + 1])
+        return httpx.Response(
+            206, content=data[first:last + 1],
+            headers={"Content-Range": f"bytes {first}-{last}/{len(data)}"},
+        )
 
     return httpx.MockTransport(handler), seen, failures
+
+
+def _shard_server(data, *, etag='"v1"', invalid="", requests=None):
+    def handler(request):
+        headers = {"Accept-Ranges": "bytes", "Content-Length": str(len(data))}
+        if etag:
+            headers["ETag"] = etag
+        if request.method == "HEAD":
+            return httpx.Response(200, headers=headers)
+        header = request.headers.get("Range")
+        if requests is not None:
+            requests.append(header)
+        if header is None:
+            return httpx.Response(200, content=data)
+        start, end = header.removeprefix("bytes=").split("-")
+        first, last = int(start), int(end) if end else len(data) - 1
+        body = data[first:last + 1]
+        claimed = f"bytes {first}-{last}/{len(data)}"
+        if invalid and first > 0:
+            claimed = {
+                "missing": "",
+                "start": f"bytes 0-{last}/{len(data)}",
+                "end": f"bytes {first}-{last + 1}/{len(data)}",
+                "total": f"bytes {first}-{last}/{len(data) + 1}",
+                "short": claimed,
+                "long": claimed,
+            }[invalid]
+            delta = {"short": -1, "long": 1}.get(invalid, 0)
+            body = b"x" * (len(body) + delta)
+        return httpx.Response(206, content=body, headers={"Content-Range": claimed})
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def _interrupt_before_merge(monkeypatch, task, data, *, etag='"v1"'):
+    def interrupt(*args):
+        raise DownloadCancelled(task.url)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("launcher.net.downloader._merge_segments", interrupt)
+        with _shard_server(data, etag=etag) as client, pytest.raises(DownloadCancelled):
+            Downloader(client=client, segments=4).download([task])
+
+
+@pytest.mark.parametrize("change", ["count", "url", "etag", "unmarked", "no_validator"])
+def test_shards_must_belong_to_the_same_plan(ws_tmp, monkeypatch, change):
+    mib = 1024 * 1024
+    data = b"".join(bytes([i]) * mib for i in range(4))
+    dest = ws_tmp / "big.jar"
+    url = "https://x/big.jar?token=private"
+    task = DownloadTask(url, dest, size=len(data))
+    etag = "" if change == "no_validator" else '"v1"'
+    if change == "unmarked":
+        (ws_tmp / "big.jar.part1").write_bytes(data[mib:2 * mib])
+    else:
+        _interrupt_before_merge(monkeypatch, task, data, etag=etag)
+        for index in (0, 2, 3):
+            (ws_tmp / f"big.jar.part{index}").unlink()
+    # Old shard 1 covered MiB 1. With two shards it starts at MiB 2 instead.
+    segments = 2 if change == "count" else 4
+    if change == "url":
+        task = DownloadTask("https://x/other.jar", dest, size=len(data))
+    if change == "etag":
+        etag = '"v2"'
+    expected = data if change == "count" else b"z" * len(data)
+    with _shard_server(expected, etag=etag) as client:
+        result = Downloader(client=client, segments=segments).download([task])
+    assert result.downloaded == 1 and not result.failed
+    actual = dest.read_bytes()
+    assert list(actual[::mib]) == list(expected[::mib])
+    assert actual == expected
+    assert _no_parts(ws_tmp)
+
+
+def test_single_stream_does_not_resume_an_interrupted_merge(ws_tmp, monkeypatch):
+    dest = ws_tmp / "big.jar"
+    task = DownloadTask("https://x/big.jar", dest, size=len(SEG_DATA))
+    _interrupt_before_merge(monkeypatch, task, SEG_DATA)
+    # A crash midway through concatenation leaves a .part next to the old plan.
+    (ws_tmp / "big.jar.part").write_bytes(SEG_DATA[:1024])
+    expected = b"z" * len(SEG_DATA)
+    with _shard_server(expected, etag='"v2"') as client:
+        result = Downloader(client=client, segments=1).download([task])
+    assert not result.failed and result.downloaded == 1
+    assert dest.read_bytes() == expected
+    assert _no_parts(ws_tmp)
+
+
+@pytest.mark.parametrize("invalid", ["missing", "start", "end", "total", "short", "long"])
+def test_invalid_shard_range_restarts_cleanly(ws_tmp, invalid):
+    dest = ws_tmp / "big.jar"
+    requests = []
+    with _shard_server(SEG_DATA, invalid=invalid, requests=requests) as client:
+        result = Downloader(client=client, segments=4).download(
+            [DownloadTask("https://x/big.jar", dest, size=len(SEG_DATA))]
+        )
+    assert not result.failed and result.downloaded == 1
+    assert None in requests
+    assert dest.read_bytes() == SEG_DATA
+    assert _no_parts(ws_tmp)
 
 
 @respx.mock
@@ -559,7 +663,10 @@ def test_a_shard_that_never_succeeds_leaves_no_garbage(ws_tmp, monkeypatch):
         first, last = (int(part) for part in header.removeprefix("bytes=").split("-"))
         if first == 1048576:
             return httpx.Response(500)
-        return httpx.Response(206, content=SEG_DATA[first:last + 1])
+        return httpx.Response(
+            206, content=SEG_DATA[first:last + 1],
+            headers={"Content-Range": f"bytes {first}-{last}/{len(SEG_DATA)}"},
+        )
 
     result = Downloader(
         client=httpx.Client(transport=httpx.MockTransport(handler)),
@@ -670,10 +777,17 @@ def test_a_resumed_segment_failure_keeps_its_bytes(ws_tmp, monkeypatch):
     monkeypatch.setattr("launcher.config.load", lambda *a, **k: (_default_config(download_segments=4), None))
     dest = ws_tmp / "big.jar"
     part = ws_tmp / "big.jar.part"
-    (ws_tmp / "big.jar.part0").write_bytes(SEG_DATA[:1024])  # a previous attempt's first shard
+    task = DownloadTask("https://x/big.jar", dest, size=len(SEG_DATA))
+    _interrupt_before_merge(monkeypatch, task, SEG_DATA)
+    (ws_tmp / "big.jar.part0").write_bytes(SEG_DATA[:1024])
+    (ws_tmp / "big.jar.part1").unlink()
     ranges: list[str | None] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            return httpx.Response(200, headers={
+                "Accept-Ranges": "bytes", "Content-Length": str(len(SEG_DATA)), "ETag": '"v1"'
+            })
         header = request.headers.get("Range")
         if header is None:
             return httpx.Response(200, content=SEG_DATA)
@@ -681,7 +795,10 @@ def test_a_resumed_segment_failure_keeps_its_bytes(ws_tmp, monkeypatch):
         first, last = (int(part) for part in header.removeprefix("bytes=").split("-"))
         if first == 1048576:
             return httpx.Response(500)
-        return httpx.Response(206, content=SEG_DATA[first:last + 1])
+        return httpx.Response(
+            206, content=SEG_DATA[first:last + 1],
+            headers={"Content-Range": f"bytes {first}-{last}/{len(SEG_DATA)}"},
+        )
 
     result = Downloader(
         client=httpx.Client(transport=httpx.MockTransport(handler)),
@@ -692,6 +809,7 @@ def test_a_resumed_segment_failure_keeps_its_bytes(ws_tmp, monkeypatch):
     assert result.downloaded == 0
     assert len(result.failed) == 1
     assert None not in ranges, "有分片进度时不该整份重下"
+    assert "bytes=1024-1048575" in ranges
     # the resumed shard keeps its bytes and even grows: a retry continues from what was already there
     assert (ws_tmp / "big.jar.part0").stat().st_size > 1024, "已下载的分片被丢弃了"
     assert not part.exists()

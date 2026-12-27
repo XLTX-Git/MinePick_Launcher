@@ -40,6 +40,7 @@ Packaging/sandbox compatibility notes:
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import shutil
 import threading
@@ -48,6 +49,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from glob import escape
 from pathlib import Path
 
 import httpx
@@ -126,6 +128,13 @@ class _RangeInfo:
 
     supported: bool = False
     total: int | None = None
+    etag: str = ""
+
+
+def _strong_etag(headers: httpx.Headers) -> str:
+    """Only a strong validator can identify byte-for-byte identical representations."""
+    value = headers.get("ETag", "").strip()
+    return value if len(value) >= 2 and value.startswith('"') and value.endswith('"') else ""
 
 
 def sha1_file(path: Path) -> str:
@@ -199,18 +208,23 @@ def _probe_ranges(
     """
     kwargs = _timeout_kwargs(timeout)
     try:
-        head = client.head(url, **kwargs)
+        head = client.head(url, headers={"Accept-Encoding": "identity"}, **kwargs)
     except httpx.HTTPError:
         head = None
     if head is not None:
         accepts = "bytes" in (head.headers.get("Accept-Ranges") or "").lower()
         total = _content_length(head.headers)
         if accepts and total is not None:
-            return _RangeInfo(supported=True, total=total)
+            return _RangeInfo(supported=True, total=total, etag=_strong_etag(head.headers))
     try:
-        with client.stream("GET", url, headers={"Range": "bytes=0-0"}, **kwargs) as response:
+        headers = {"Range": "bytes=0-0", "Accept-Encoding": "identity"}
+        with client.stream("GET", url, headers=headers, **kwargs) as response:
             if response.status_code == 206:
-                return _RangeInfo(supported=True, total=_content_range_total(response.headers))
+                return _RangeInfo(
+                    supported=True,
+                    total=_content_range_total(response.headers),
+                    etag=_strong_etag(response.headers),
+                )
             if response.status_code == 200:
                 return _RangeInfo(supported=False, total=_content_length(response.headers))
     except httpx.HTTPError:
@@ -231,9 +245,9 @@ def _part_files(part: Path, segments: int) -> list[Path]:
     """
     bound = max(segments, MAX_SEGMENT_WORKERS) * 4
     found: list[Path] = []
-    for candidate in part.parent.glob(part.name + "*"):
+    for candidate in part.parent.glob(escape(part.name) + "*"):
         suffix = candidate.name[len(part.name):]
-        if suffix == "" or (suffix.isdigit() and int(suffix) < bound):
+        if suffix in ("", ".plan") or (suffix.isdigit() and int(suffix) < bound):
             found.append(candidate)
     return found
 
@@ -245,6 +259,28 @@ def _discard_parts(part: Path, segments: int) -> None:
             path.unlink(missing_ok=True)
         except OSError:
             logger.warning("无法清理临时分片: %s", path)
+
+
+def _prepare_shards(
+    task: DownloadTask, part: Path, spans: list[tuple[int, int]], etag: str
+) -> Path:
+    """Bind numbered shards to the resource and exact byte intervals that produced them."""
+    marker = part.with_name(part.name + ".plan")
+    # Never write a possibly signed URL to disk. The last span also identifies the total.
+    plan = json.dumps([task.url, task.sha1, task.sha256, etag, spans]).encode()
+    fingerprint = hashlib.sha256(plan).hexdigest().encode("ascii")
+    if task.sha1 or task.sha256 or etag:
+        try:
+            if marker.read_bytes() == fingerprint:
+                return marker
+        except FileNotFoundError:
+            pass
+    # Fail closed on a locked shard. Never publish a new plan over bytes we could not remove.
+    # A crash during the marker write is safe: no worker starts until the write completes.
+    for path in _part_files(part, len(spans)):
+        path.unlink(missing_ok=True)
+    marker.write_bytes(fingerprint)
+    return marker
 
 
 def _merge_segments(shards: list[Path], part: Path, total: int) -> None:
@@ -800,6 +836,10 @@ class Downloader:
         )
         if not done:
             # One stream: the default path, and the fallback for every shard failure.
+            if part.with_name(part.name + ".plan").exists():
+                # A merge interrupted before cleanup can leave a prefix from another resource.
+                part.unlink(missing_ok=True)
+                _discard_parts(part, self._segments)
             retryer(self._one_attempt, client, task, part, reporter, timeout)
 
     def _download_segmented(
@@ -819,19 +859,22 @@ class Downloader:
         plan = self._plan_segments(client, task, part, timeout)
         if plan is None:
             return True
-        segments, total = plan
+        segments, total, etag = plan
         shards = [_segment_file(part, index) for index in range(segments)]
         spans = [
             (total * index // segments, (total * (index + 1) // segments) - 1)
             for index in range(segments)
         ]
+        marker = _prepare_shards(task, part, spans, etag)
         # Bytes already on disk from an earlier attempt: a resume worth keeping. Only a run that
         # started from nothing may throw everything away and re-download as one stream.
         resumed = sum(shard.stat().st_size for shard in shards if shard.exists())
         workers = max(1, min(len(shards), self.concurrency, MAX_SEGMENT_WORKERS))
 
         def shard_job(shard: Path, first: int, last: int) -> None:
-            self._segment_attempt(client, shard, task.url, first, last, attempts, timeout)
+            self._segment_attempt(
+                client, shard, task.url, first, last, total, etag, attempts, timeout
+            )
             reporter.tick(task.dest, part, segments)
 
         try:
@@ -840,17 +883,11 @@ class Downloader:
                 for future in as_completed(futures):
                     future.result()
             _merge_segments(shards, part, total)
-        except _RangesUnsupported:
-            # The server refuses ranges, or answered with the whole file: one stream is the answer.
-            if not resumed:
-                _discard_parts(part, self._segments)
-                return True
-            raise
-        except _SegmentMismatch:
-            # The shards do not add up to the announced length, so nothing here can be trusted or
-            # resumed; a run that had resumed bytes keeps its failure instead of silently re-fetching.
+            marker.unlink(missing_ok=True)
+        except (_RangesUnsupported, _SegmentMismatch):
+            # Even previously resumed bytes are unsafe if this representation changed.
             _discard_parts(part, self._segments)
-            return resumed == 0
+            return True
         except (httpx.HTTPError, OSError):
             # A shard ran out of retries. Same rule: fresh start falls back, a resume keeps its bytes.
             if not resumed:
@@ -865,13 +902,13 @@ class Downloader:
         task: DownloadTask,
         part: Path,
         timeout: httpx.Timeout | None = None,
-    ) -> tuple[int, int] | None:
-        """(shard count, total length) when shards are worth trying, else None for a single stream."""
+    ) -> tuple[int, int, str] | None:
+        """Shard count, total length and strong validator, or None for a single stream."""
         info = _probe_ranges(client, task.url, timeout)
         total = task.size or info.total
         # Size decides before the flag does: a resource without a length cannot be split at all, and
         # one too small to split is served faster by a single stream.
-        if not info.supported or not total or total <= 0:
+        if not info.supported or not total or total <= 0 or (info.total and info.total != total):
             logger.debug("未启用分片下载（探测未通过）: %s", task.url)
             return None
         try:
@@ -882,7 +919,7 @@ class Downloader:
                 part.unlink()
         except OSError:
             return None
-        return min(self._segments, max(1, total // MIN_SEGMENT_BYTES)), total
+        return min(self._segments, max(1, total // MIN_SEGMENT_BYTES)), total, info.etag
 
     def _segment_attempt(
         self,
@@ -891,6 +928,8 @@ class Downloader:
         url: str,
         first: int,
         last: int,
+        total: int,
+        etag: str,
         attempts: int,
         timeout: httpx.Timeout | None,
     ) -> None:
@@ -902,7 +941,7 @@ class Downloader:
             retry=tenacity.retry_if_exception_type((httpx.HTTPError, OSError)),
             reraise=True,
         )
-        retryer(self._segment_piece, client, shard, url, first, last, timeout)
+        retryer(self._segment_piece, client, shard, url, first, last, total, etag, timeout)
 
     def _segment_piece(
         self,
@@ -911,6 +950,8 @@ class Downloader:
         url: str,
         first: int,
         last: int,
+        total: int,
+        etag: str,
         timeout: httpx.Timeout | None = None,
     ) -> None:
         span = last - first + 1
@@ -926,7 +967,10 @@ class Downloader:
             return  # this shard is already complete
         if _cancelled.is_set():
             raise DownloadCancelled(url)
-        headers = {"Range": f"bytes={first + offset}-{last}"}
+        start = first + offset
+        headers = {"Range": f"bytes={start}-{last}", "Accept-Encoding": "identity"}
+        if etag:
+            headers["If-Range"] = etag
         with client.stream("GET", url, headers=headers, **_timeout_kwargs(timeout)) as resp:
             if resp.status_code == 416:
                 # Not satisfiable. Unlike the single-stream case this cannot mean "already complete",
@@ -936,13 +980,26 @@ class Downloader:
                 # The server sent the whole resource: ranges are off, retrying would just repeat it.
                 raise _RangesUnsupported("HTTP 200 for a Range request on " + url)
             resp.raise_for_status()
+            expected = f"bytes {start}-{last}/{total}"
+            if (
+                resp.status_code != 206
+                or resp.headers.get("Content-Range", "").strip().lower() != expected
+                or resp.headers.get("Content-Encoding", "identity").lower() != "identity"
+                or (etag and resp.headers.get("ETag", etag) != etag)
+            ):
+                raise _SegmentMismatch(expected)
             mode = "ab" if offset else "wb"
             with shard.open(mode) as f:
                 for chunk in resp.iter_bytes(CHUNK):
                     if _cancelled.is_set():
                         raise DownloadCancelled(url)
+                    offset += len(chunk)
+                    if offset > span:
+                        raise _SegmentMismatch(expected)
                     f.write(chunk)
                     self._limiter.throttle(len(chunk))
+            if offset != span:
+                raise _SegmentMismatch(expected)
 
     def _one_attempt(
         self,
