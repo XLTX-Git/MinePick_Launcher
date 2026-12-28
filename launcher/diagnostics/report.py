@@ -96,9 +96,10 @@ def _clear_registered_secrets() -> None:
 
 
 _PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(?i)([A-Za-z]:\\Users\\)([^\\\s\"']+)"),
-    re.compile(r"(?i)(/home/)([^/\s\"']+)"),
-    re.compile(r"(?i)(/Users/)([^/\s\"']+)"),
+    # Profiles may contain spaces and apostrophes. Preserve the separators as logged,
+    # including Java's forward slashes and doubled backslashes in escaped paths.
+    re.compile(r'(?i)([\\/]{1,2}Users[\\/]{1,2})([^\\/\r\n\t":<>|?*]+)'),
+    re.compile(r'(?i)(/home/)([^/\r\n\t"]+)'),
 )
 
 
@@ -126,15 +127,19 @@ def sanitize(text: str, *, extra_paths: Iterable[Path | str] = ()) -> str:
             out = pattern.sub(lambda match: match.group(1) + TOKEN_MASK, out)
         else:
             out = pattern.sub(TOKEN_MASK, out)
+    # Mask nested launcher paths before the home prefix. Match only whole directories:
+    # replacing "Users/Sample" in "Users/Sample Person" would leak the second word.
+    local = [str(paths.launcher_dir()), str(Path.home()), *map(str, extra_paths)]
+    for literal in sorted(local, key=len, reverse=True):
+        literal = literal.rstrip("/\\")
+        if len(literal) > 3:
+            parts = re.split(r"[\\/]+", literal)
+            directory = r"[\\/]{1,2}".join(map(re.escape, parts))
+            if len(parts) >= 2 and parts[-2].casefold() in {"users", "home"}:
+                directory += r'(?=[\\/"\r\n\t]|$)'
+            out = re.sub(directory, LAUNCHER_DIR_MASK, out, flags=re.IGNORECASE)
     for pattern in _PATH_PATTERNS:
         out = pattern.sub(lambda match: match.group(1) + USER_MASK, out)
-
-    local: list[str] = [str(paths.launcher_dir()), str(Path.home())]
-    for value in extra_paths:
-        local.append(str(value))
-    for literal in local:
-        if literal and len(literal) > 3:
-            out = re.sub(re.escape(literal), LAUNCHER_DIR_MASK, out, flags=re.IGNORECASE)
     return out
 
 

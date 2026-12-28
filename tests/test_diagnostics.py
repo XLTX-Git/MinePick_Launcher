@@ -675,6 +675,41 @@ def test_sanitize_masks_tokens_paths_and_the_launcher_dir() -> None:
     assert launcher not in sanitize(f"log file: {launcher}\\logs\\launcher.log")
 
 
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (r"C:\Users\Sample Person\logs\latest.log", r"C:\Users\<user>\logs\latest.log"),
+        ("D:/Users/测试 用户/mods/a.jar", "D:/Users/<user>/mods/a.jar"),
+        (r"E:\Users/小明\versions", r"E:\Users/<user>\versions"),
+        (r"C:\\Users\\Sample Person\\logs", r"C:\\Users\\<user>\\logs"),
+        (r"C:\Users\O'Neil Smith\game", r"C:\Users\<user>\game"),
+    ],
+)
+def test_sanitize_masks_the_whole_profile_segment(path, expected, monkeypatch):
+    # The local profile can be a prefix of a different user's name.
+    monkeypatch.setattr(Path, "home", lambda: Path(r"C:\Users\Sample"))
+    assert sanitize(f'cwd="{path}"\nnext line') == f'cwd="{expected}"\nnext line'
+
+
+def test_sanitize_replaces_full_local_directories_before_profile_segments(monkeypatch):
+    from launcher.diagnostics.report import LAUNCHER_DIR_MASK
+
+    home = Path(r"C:\Users\Sample Person")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setattr(paths, "launcher_dir", lambda: home / "Private Folder" / "MinePick")
+    text = (
+        "c:/users/Sample Person/Private Folder/MinePick/logs\n"
+        "C:\\Users\\Sample Person\\Documents\n"
+        "C:/Users/Sample Person/More Private/instance"
+    )
+    assert sanitize(text, extra_paths=[home / "More Private"]) == (
+        f"{LAUNCHER_DIR_MASK}/logs\n{LAUNCHER_DIR_MASK}\\Documents\n{LAUNCHER_DIR_MASK}/instance"
+    )
+    assert sanitize(f"Folder {paths.launcher_dir()} unavailable") == (
+        f"Folder {LAUNCHER_DIR_MASK} unavailable"
+    )
+
+
 def test_export_report_is_sanitized_and_complete(ws_tmp) -> None:
     token = "eyJhbGciOiJIUzI1NiJ9.eyJ4IjoxMjM0NTY3ODkwfQ.abcdefghijkl"
     log_path = ws_tmp / "game" / "logs" / "latest.log"
@@ -682,6 +717,8 @@ def test_export_report_is_sanitized_and_complete(ws_tmp) -> None:
     log_path.write_text(
         f'accessToken": "{token}"\n'
         "C:\\Users\\Alice\\AppData\\Roaming\\.minecraft\\logs\\latest.log\n"
+        "C:\\Users\\Sample Person\\AppData\\Roaming\\.minecraft\\logs\\latest.log\n"
+        "D:/Users/测试 用户/logs/latest.log\n"
         "java.lang.OutOfMemoryError: Java heap space\n",
         encoding="utf-8",
     )
@@ -703,6 +740,9 @@ def test_export_report_is_sanitized_and_complete(ws_tmp) -> None:
     assert "latest.log" in names
     assert token not in blob, "the access token leaked into the export"
     assert "Alice" not in blob, "the user name leaked into the export"
+    assert "Person" not in blob and "用户" not in blob
+    assert r"C:\Users\<user>\AppData" in blob
+    assert "D:/Users/<user>/logs/latest.log" in blob
     assert "sodium.jar" in blob, "the mod list is missing from the export"
     assert _translate("diagnosis.fact.instance") in blob, "the environment header is missing"
 
