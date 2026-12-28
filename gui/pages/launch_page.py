@@ -23,7 +23,9 @@ import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QDateTime, QLocale, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPalette
@@ -70,6 +72,9 @@ from launcher.launch import (
     resolve_launch_account,
 )
 from launcher.meta.version import version_json_path
+
+if TYPE_CHECKING:
+    from launcher.instances import ResolvedInstance
 
 tr = i18n.tr
 logger = logging.getLogger(__name__)
@@ -218,8 +223,8 @@ class LaunchPage(QWidget):
         super().__init__()
         self._version_id = ""
         self._version_choices: list[tuple[str, str]] = []
-        #: The running game process's watcher (a dedicated thread, never a pool slot), if any.
-        self._game_thread: GameProcessThread | None = None
+        # A previous game can still be running when the next one starts.
+        self._game_launches: dict[GameProcessThread, tuple[str, ResolvedInstance]] = {}
         #: True once the launcher is closing: late game signals are dropped instead of drawing dialogs.
         self._game_closing = False
         # The skin URL this page's avatar slot currently belongs to; a download that finishes after a
@@ -851,7 +856,6 @@ class LaunchPage(QWidget):
         _kind, prepared, resolved = result[:3]
         note = result[3] if len(result) > 3 else ""
         command = prepared.command
-        self._last_launch = (prepared, resolved)  # the exit callback needs it for the diagnosis
         if note:
             # The repair already happened (it runs in the worker, before the command is built); this
             # line is the record of what it fetched, shown in place of nothing.
@@ -883,15 +887,23 @@ class LaunchPage(QWidget):
         thread.failed.connect(self._on_game_run_error)
         thread.finished.connect(self._on_game_thread_finished)
         self._game_closing = False
-        self._game_thread = thread
+        self._game_launches[thread] = (prepared.version.id, resolved)
         start_game_process(thread)
+
+    @property
+    def _game_thread(self) -> GameProcessThread | None:
+        """The newest active watcher, for callers inspecting a single game."""
+        return next(reversed(self._game_launches), None)
 
     def _on_game_exited(self, run: GameRunResult) -> None:
         """The game ended: look for crash reports, then take the old result path on the GUI thread."""
         if self._game_closing:
             return  # the launcher is going away; the exit is not something left to report
+        launch = self._game_launches.get(self.sender())
+        if launch is None:
+            return
         crashes = find_new_crash_reports(run.cwd, run.started)
-        self._on_game_exit((run, crashes, run.started))
+        self._on_game_exit((run, crashes, run.started), launch)
 
     def _on_game_run_error(self, message: str) -> None:
         """The process could not be started (missing Java, missing working directory, ...)."""
@@ -903,9 +915,8 @@ class LaunchPage(QWidget):
 
     def _on_game_thread_finished(self) -> None:
         thread = self.sender()
-        if thread is self._game_thread:
-            self._game_thread = None
         if thread is not None:
+            self._game_launches.pop(thread, None)
             thread.deleteLater()
 
     def shutdown_game_process(self) -> None:
@@ -916,14 +927,14 @@ class LaunchPage(QWidget):
         process and keeps running (the after-launch "exit" mode promises exactly that). Waiting is
         bounded: a close must never block for the length of a game.
         """
-        thread = getattr(self, "_game_thread", None)
-        if thread is None:
-            return
         self._game_closing = True
-        self._game_thread = None
-        if thread.isRunning():
+        threads = [thread for thread in self._game_launches if thread.isRunning()]
+        self._game_launches.clear()
+        for thread in threads:
             thread.release()
-            thread.wait(2000)
+        deadline = time.monotonic() + 2
+        for thread in threads:
+            thread.wait(max(0, int((deadline - time.monotonic()) * 1000)))
 
     def _on_game_started(self, _value=None) -> None:
         from PySide6.QtWidgets import QApplication
@@ -944,7 +955,7 @@ class LaunchPage(QWidget):
         self.window().hide()
         QTimer.singleShot(600, QApplication.instance().quit)
 
-    def _on_game_exit(self, result) -> None:
+    def _on_game_exit(self, result, launch=None) -> None:
         run, crashes, started = result
         code = getattr(run, "exit_code", run)
         tail = list(getattr(run, "tail", ()) or ())
@@ -967,21 +978,20 @@ class LaunchPage(QWidget):
         clean = not crashes and (code in (0, None) or stopped_cleanly)
         logger.info("game finished: exit=%s crashes=%d clean=%s", code, len(crashes), clean)
         if not clean:
-            self._diagnose(code, tail, started)
+            self._diagnose(code, tail, started, launch)
 
-    def _diagnose(self, code, tail, started) -> None:
+    def _diagnose(self, code, tail, started, launch) -> None:
         """Run the knowledge base for a finished launch and show the diagnosis overlay."""
         cfg, _ = config.load()
         if not cfg.auto_crash_analysis:
             return
-        pending = getattr(self, "_last_launch", None)
-        if pending is None:
+        if launch is None:
             return
-        prepared, resolved = pending
+        version_id, resolved = launch
         from gui.dialogs.crash_dialog import context_for_launch
 
         context = context_for_launch(
-            version_id=prepared.version.id,
+            version_id=version_id,
             game_dir=resolved.game_dir,
             launch_dir=resolved.launch_dir,
             exit_code=code,

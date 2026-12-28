@@ -2260,6 +2260,14 @@ def _perform_switch(
 
 
 @dataclass(frozen=True)
+class _DiagnosisTarget:
+    generation: int
+    instance_id: str | None
+    game_dir: Path
+    launch_dir: Path
+
+
+@dataclass(frozen=True)
 class _DiagnosisPayload:
     """Everything the 诊断 tab renders, computed on a worker thread.
 
@@ -3615,40 +3623,31 @@ class InstanceDetail(QWidget):
     def _action_button(self, action, primary) -> QPushButton | None:
         """One clickable action; the knowledge base only describes it, this runs it."""
         label = tr(action.i18n_key, *action.args)
+        owner = self._diagnosis_target()
         if action.kind == "disable_mod":
             target = self._mod_action_target(action.param("mod"))
             if target is None:
                 return None
-            button = QPushButton(label)
-            button.setObjectName("secondaryButton")
-            button.setAccessibleName(label)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(partial(self._disable_mod, target))
-            return button
-        if action.kind == "open_mods":
-            button = QPushButton(label)
-            button.setObjectName("secondaryButton")
-            button.setAccessibleName(label)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(self._open_mods_folder)
-            return button
-        if action.kind == "set_memory":
-            button = QPushButton(label)
-            button.setObjectName("secondaryButton")
-            button.setAccessibleName(label)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(
-                partial(self._apply_suggested_memory, action.param("memory"))
-            )
-            return button
-        if action.kind == "open_help":
-            button = QPushButton(label)
-            button.setObjectName("secondaryButton")
-            button.setAccessibleName(label)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(partial(self._show_help, primary))
-            return button
-        return None
+            callback = partial(self._disable_mod, target, owner)
+        elif action.kind == "open_mods":
+            callback = self._open_mods_folder
+        elif action.kind == "set_memory":
+            callback = partial(self._apply_suggested_memory, action.param("memory"))
+        elif action.kind == "open_help":
+            callback = partial(self._show_help, primary)
+        else:
+            return None
+
+        def apply_if_current() -> None:
+            if self._matches_diagnosis(owner):
+                callback()
+
+        button = QPushButton(label)
+        button.setObjectName("secondaryButton")
+        button.setAccessibleName(label)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.clicked.connect(apply_if_current)
+        return button
 
     def _mod_action_target(self, name: str) -> Path | None:
         if self.resolved is None:
@@ -3666,12 +3665,15 @@ class InstanceDetail(QWidget):
                 self, tr("instances.detail.diagnosis.open_failed", str(target)), "error"
             )
 
-    def _disable_mod(self, target: Path) -> None:
+    def _disable_mod(self, target: Path, owner: _DiagnosisTarget) -> None:
         if not inwindow_dialog.question(
             self,
             tr("instances.detail.diagnosis.disable.title"),
             tr("instances.detail.diagnosis.disable.msg", target.name),
         ):
+            return
+        # The confirmation runs a nested event loop. The selection can change inside it.
+        if not self._matches_diagnosis(owner) or self._mod_action_target(target.name) != target:
             return
         try:
             diagnosis_actions.disable_mod_file(target)
@@ -4233,6 +4235,42 @@ class InstanceDetail(QWidget):
         self.log_view.setVisible(bool(payload.log_text))
         self.log_empty.setVisible(not payload.log_text)
 
+    def _diagnosis_target(self) -> _DiagnosisTarget:
+        return _DiagnosisTarget(
+            self._diagnosis_generation, self.instance_id, self.game_dir, self.effective_dir()
+        )
+
+    def _matches_diagnosis(self, target: _DiagnosisTarget) -> bool:
+        if not widget_alive(self) or target.instance_id is None or target != self._diagnosis_target():
+            return False
+        if not config.same_game_folder(target.game_dir, config.active_game_dir()):
+            # A folder change can precede the lazy detail page's next reload.
+            self._invalidate_diagnosis()
+            return False
+        return True
+
+    def _invalidate_diagnosis(self) -> None:
+        """Retire workers, displayed logs and queued actions together, even on a lazy tab."""
+        self._diagnosis_generation += 1
+        self._diagnosis_ready = False
+        self._diagnosis_pending = False
+        self._live_diagnosis = None
+        self._diagnosis_lines.clear()
+        self._clear_diagnosis_actions()
+        self.diagnosis_copy_button.setEnabled(False)
+        self.diagnosis_loading.hide()
+        self.diagnosis_empty.hide()
+        self.diagnosis_reports_label.clear()
+        for widget in self._diagnosis_result_widgets:
+            widget.hide()
+            if isinstance(widget, QLabel):
+                widget.clear()
+        self.raw_toggle.hide()
+        self.log_path_label.setText("")
+        self.log_view.clear()
+        self.log_view.hide()
+        self.log_empty.hide()
+
     def refresh_diagnosis(self) -> None:
         """Analyse this instance's logs off the GUI thread, showing a placeholder meanwhile.
 
@@ -4241,42 +4279,35 @@ class InstanceDetail(QWidget):
         while the window stopped painting. The placeholder is painted first, the worker computes a
         plain-data payload, and the result is rendered back on this thread.
         """
+        self._invalidate_diagnosis()
         if self.instance_id is None:
-            self.diagnosis_loading.setVisible(False)
             return
-        self._diagnosis_generation += 1
-        generation = self._diagnosis_generation
-        self._diagnosis_ready = False
+        target = self._diagnosis_target()
         self._diagnosis_pending = True
         self.diagnosis_loading.setText(tr("instances.detail.loading"))
         self.diagnosis_loading.setVisible(True)
-        self.diagnosis_empty.setVisible(False)
-        for widget in self._diagnosis_result_widgets:
-            widget.setVisible(False)
-        self.log_view.setVisible(False)
-        self.log_empty.setVisible(False)
         run_in_background(
             partial(
                 _diagnosis_payload,
-                self.instance_id,
-                self.game_dir,
+                target.instance_id,
+                target.game_dir,
                 self.instance,
                 self.resolved,
             ),
-            on_result=partial(self._on_diagnosis_payload, generation),
-            on_error=partial(self._on_diagnosis_failed, generation),
+            on_result=partial(self._on_diagnosis_payload, target),
+            on_error=partial(self._on_diagnosis_failed, target),
         )
 
-    def _on_diagnosis_payload(self, generation: int, payload) -> None:
-        if not widget_alive(self) or generation != self._diagnosis_generation:
+    def _on_diagnosis_payload(self, target: _DiagnosisTarget, payload) -> None:
+        if not self._matches_diagnosis(target):
             return
         self._diagnosis_pending = False
         self._diagnosis_ready = True
         self.diagnosis_loading.setVisible(False)
         self._render_diagnosis(payload)
 
-    def _on_diagnosis_failed(self, generation: int, message: str) -> None:
-        if not widget_alive(self) or generation != self._diagnosis_generation:
+    def _on_diagnosis_failed(self, target: _DiagnosisTarget, message: str) -> None:
+        if not self._matches_diagnosis(target):
             return
         self._diagnosis_pending = False
         self._diagnosis_ready = False
@@ -4555,6 +4586,7 @@ class InstanceDetail(QWidget):
             self._forget_exported_pack()
         self.instance_id = instance_id
         if instance_id is None:
+            self._invalidate_diagnosis()
             self.instance = None
             self.resolved = None
             self._mods = []
@@ -4628,6 +4660,7 @@ class InstanceDetail(QWidget):
 
     def reload(self) -> None:
         """Re-read the instance, resolve it and refresh every part of the panel."""
+        self._invalidate_diagnosis()
         if self.instance_id is None:
             return
         cfg, _ = config.load()
@@ -4664,8 +4697,6 @@ class InstanceDetail(QWidget):
         self._refresh_badge_counts()
         self._sync_instance_pages()
         self._loaded_tabs = set()
-        # The lazy tabs describe the instance that just changed: their old answers must not stay.
-        self._diagnosis_ready = False
         self._reload_mods()
         # 投影 is a card of this page, not a lazily loaded tab, so it refreshes with the instance.
         self.reload_schematics()
@@ -8497,7 +8528,7 @@ class InstanceDetail(QWidget):
             show_fatal(self, text)  # fatal error dialog
             return
         _kind, prepared, resolved = result
-        self._last_launch = (prepared, resolved)  # the exit callback needs it for the diagnosis
+        version_id = prepared.version.id
         command = prepared.command
         set_app_status(self, tr("instances.msg.running", prepared.version.id, str(command.cwd)))
 
@@ -8516,7 +8547,7 @@ class InstanceDetail(QWidget):
                 capture_tail=True,  # keeps the last lines when the game dies before logging
             )
             crashes = find_new_crash_reports(command.cwd, started)
-            return run, crashes, started
+            return run, crashes, started, version_id, resolved
 
         run_in_background(
             do_run,
@@ -8530,28 +8561,24 @@ class InstanceDetail(QWidget):
         show_fatal(self, text)
 
     def _on_exit(self, result) -> None:
-        run, crashes, started = result
+        run, crashes, started, version_id, resolved = result
         code = getattr(run, "exit_code", run)
         tail = list(getattr(run, "tail", ()) or ())
         message = tr("launch.msg.exit", code)
         if crashes:
             message += tr("launch.msg.crash", len(crashes))
         set_app_status(self, message)
-        self._diagnose(code, tail, started)
+        self._diagnose(code, tail, started, version_id, resolved)
 
-    def _diagnose(self, code, tail, started) -> None:
+    def _diagnose(self, code, tail, started, version_id, resolved) -> None:
         """Run the knowledge base for a finished launch and show the diagnosis overlay."""
         cfg, _ = config.load()
         if not cfg.auto_crash_analysis:
             return
-        pending = getattr(self, "_last_launch", None)
-        if pending is None:
-            return
-        prepared, resolved = pending
         from gui.dialogs.crash_dialog import context_for_launch, diagnose_after_exit
 
         context = context_for_launch(
-            version_id=prepared.version.id,
+            version_id=version_id,
             game_dir=resolved.game_dir,
             launch_dir=resolved.launch_dir,
             exit_code=code,

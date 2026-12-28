@@ -23,6 +23,7 @@ import gc
 import shutil
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import Qt
@@ -464,6 +465,150 @@ def test_the_window_forgets_a_dismissed_dialog(app, ws_tmp):
         assert getattr(window, "_diagnosis_dialogs", []) == []
     finally:
         window.close()
+
+@pytest.fixture
+def diagnosis_detail(app, ws_tmp, monkeypatch):
+    from gui.pages.instance_detail import InstanceDetail
+    from launcher import config
+
+    monkeypatch.setenv("MCLAUNCHER_DATA_DIR", str(ws_tmp / "data"))
+    for game, name in (("one", "A"), ("one", "B"), ("two", "A")):
+        folder = ws_tmp / game / "versions" / name
+        folder.mkdir(parents=True)
+        (folder / f"{name}.json").write_text('{"id":"' + name + '"}', encoding="utf-8")
+    cfg, path = config.load()
+    cfg.game_dir = ws_tmp / "one"
+    config.save(cfg, path)
+    detail = InstanceDetail()
+    try:
+        detail.set_instance("A")
+        yield detail
+    finally:
+        detail.deleteLater()
+
+
+@pytest.mark.parametrize("change", ["instance", "folder", "before_reload", "clear", "rerun"])
+def test_old_analysis_cannot_publish_logs_or_errors(diagnosis_detail, ws_tmp, monkeypatch, change):
+    from gui.pages import instance_detail as module
+    from launcher import config
+
+    detail = diagnosis_detail
+    jobs = []
+    monkeypatch.setattr(module, "run_in_background", lambda *args, **kw: jobs.append(kw))
+    detail.refresh_diagnosis()
+    old = jobs[-1]
+    if change == "instance":
+        detail.set_instance("B")
+    elif change in ("folder", "before_reload"):
+        cfg, path = config.load()
+        cfg.game_dir = ws_tmp / "two"
+        config.save(cfg, path)
+        if change == "folder":
+            detail.set_instance("A")
+    elif change == "clear":
+        detail.set_instance(None)
+    else:
+        detail.refresh_diagnosis()
+    old["on_error"]("stale failure")
+    status = detail.diagnosis_loading.text()
+    old["on_result"](module._DiagnosisPayload(None, None, "A.log", "private A", 1))
+    assert not detail._diagnosis_ready
+    assert not detail.log_view.toPlainText()
+    assert "stale failure" not in status
+    assert detail._diagnosis_pending == (change == "rerun")
+    if change == "rerun":
+        jobs[-1]["on_result"](module._DiagnosisPayload(None, None, "new.log", "fresh", 0))
+        assert detail.log_view.toPlainText() == "fresh"
+        detail.refresh_diagnosis()
+        assert not detail.log_view.toPlainText()
+        assert not detail.log_path_label.text()
+
+
+def test_diagnosis_repair_is_bound_to_the_original_instance(diagnosis_detail, monkeypatch):
+    from gui.pages import instance_detail as module
+    from launcher.diagnostics.engine import ResolvedAction
+
+    detail = diagnosis_detail
+    writes = []
+    monkeypatch.setattr(module, "set_instance_settings", lambda *a, **kw: writes.append((a, kw)))
+    button = detail._action_button(ResolvedAction("set_memory", (("memory", "4"),)), None)
+    detail.set_instance("B")
+    button.click()
+    assert not writes
+    detail._action_button(ResolvedAction("set_memory", (("memory", "4"),)), None).click()
+    assert writes == [(("B",), {"game_dir": detail.game_dir, "memory_gb": 4.0})]
+
+
+def test_diagnosis_rechecks_after_mod_confirmation(diagnosis_detail, monkeypatch):
+    from gui.pages import instance_detail as module
+    from launcher.diagnostics.engine import ResolvedAction
+
+    detail = diagnosis_detail
+    jar = detail.resolved.mods_dir / "bad.jar"
+    jar.parent.mkdir(parents=True, exist_ok=True)
+    jar.write_bytes(b"mod")
+    button = detail._action_button(ResolvedAction("disable_mod", (("mod", jar.name),)), None)
+
+    def switch(*args):
+        detail.set_instance("B")
+        return True
+
+    monkeypatch.setattr(module.inwindow_dialog, "question", switch)
+    button.click()
+    assert jar.is_file()
+
+
+@pytest.mark.parametrize("source", ["launch", "detail"])
+def test_each_exit_keeps_its_own_log_and_diagnosis(app, ws_tmp, monkeypatch, source):
+    from gui.dialogs import crash_dialog
+    from gui.pages import instance_detail, launch_page
+    from gui.workers import GameRunResult
+    from launcher import config
+    from launcher.launch.runner import CAPTURED_LOG_NAME
+
+    monkeypatch.setenv("MCLAUNCHER_DATA_DIR", str(ws_tmp / "data"))
+    cfg, path = config.load()
+    cfg.auto_crash_analysis = True
+    config.save(cfg, path)
+    contexts = []
+    monkeypatch.setattr(
+        crash_dialog, "diagnose_after_exit", lambda parent, context, **kw: contexts.append(context)
+    )
+    page = launch_page.LaunchPage() if source == "launch" else instance_detail.InstanceDetail()
+    threads, jobs = [], []
+    monkeypatch.setattr(launch_page, "start_game_process", threads.append)
+    monkeypatch.setattr(
+        instance_detail, "run_in_background", lambda task, **kw: jobs.append((task, kw))
+    )
+    monkeypatch.setattr(
+        instance_detail, "run_process",
+        lambda argv, cwd, **kw: SimpleNamespace(exit_code=1, tail=[cwd.name]),
+    )
+    try:
+        for name in ("A", "B"):
+            game = ws_tmp / name
+            resolved = SimpleNamespace(id=name, game_dir=game, launch_dir=game)
+            prepared = SimpleNamespace(
+                command=SimpleNamespace(argv=["java"], cwd=game),
+                version=SimpleNamespace(id=name), java=SimpleNamespace(major=17),
+                account=SimpleNamespace(username="Tester"), isolated=True,
+            )
+            page._on_prepared(("ok", prepared, resolved))
+        for index, name in enumerate(("A", "B")):
+            game = ws_tmp / name
+            if source == "launch":
+                threads[index].exited.emit(GameRunResult(1, [name], 1.0, game))
+                threads[index].finished.emit()
+            else:
+                task, callbacks = jobs[index]
+                callbacks["on_result"](task())
+            context = contexts[index]
+            assert (context.version_id, context.instance.id, context.launch_dir) == (name, name, game)
+            assert context.captured_output == (name,)
+            assert (game / "logs" / CAPTURED_LOG_NAME).read_text(encoding="utf-8").strip() == name
+    finally:
+        page.deleteLater()
+
 
 def test_a_clean_exit_opens_no_dialog(app, ws_tmp):
     """Closing the game window is not a crash: exit 0 with logs must stay quiet."""
