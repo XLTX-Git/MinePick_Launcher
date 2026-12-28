@@ -201,7 +201,7 @@ def feel_sources(
                 instance_id=instance_id,
                 name=instance.name,
                 version_id=instance.version_id,
-                last_played=float(instance.last_played or 0.0),
+                last_played=resolved.last_launch_stamp,
                 feel_count=len(read_feel(resolved.launch_dir / OPTIONS_FILENAME)),
                 isolated=bool(resolved.isolated),
             )

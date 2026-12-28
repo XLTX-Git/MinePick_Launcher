@@ -20,6 +20,9 @@
 from __future__ import annotations
 
 import json
+import os
+
+import pytest
 
 from launcher import config as config_mod
 from launcher.instances import (
@@ -266,6 +269,28 @@ def test_apply_feel_treats_an_empty_source_as_nothing(ws_tmp):
     result = apply_feel("old", "new", cfg=_cfg(game), game_dir=game)
     assert result.ok is False and result.reason == "nothing"
     assert not (game / "versions" / "new" / "options.txt").exists()
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_last_source_uses_the_game_log_in_the_actual_launch_directory(ws_tmp, shared):
+    game = ws_tmp / "mc"
+    for name, stamp in (("Alpha", 1_700_000_000), ("Zulu", 1_700_000_600)):
+        _write_version(game, name)
+        folder = game / "versions" / name
+        if name == "Zulu" and shared:
+            update_instance(name, game_dir=game, isolated=ISOLATION_OFF)
+            folder = game
+        (folder / "options.txt").write_text(SOURCE_OPTIONS, encoding="utf-8")
+        log = folder / "logs" / "latest.log"
+        log.parent.mkdir()
+        log.write_text("Game started", encoding="utf-8")
+        os.utime(log, (stamp, stamp))
+
+    cfg = _cfg(game, new_instance_feel_mode="last")
+    assert resolve_default_source(cfg, game_dir=game) == "Zulu"
+    assert [source.last_played for source in feel_sources(cfg=cfg)] == [
+        1_700_000_600, 1_700_000_000,
+    ]
 
 
 def test_feel_sources_are_sorted_by_last_played_and_mark_missing_options(ws_tmp):

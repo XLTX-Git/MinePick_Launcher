@@ -567,27 +567,14 @@ class LaunchPage(QWidget):
         return tr("launch.version.meta", type_label, loader) if loader else type_label
 
     def _last_launch_stamp(self, version_id: str) -> float:
-        """When this version last ran: the instance's own stamp, else its latest game log.
-
-        ``Instance.last_played`` is the clean source, but nothing writes it today; ``latest.log``
-        (the file the game itself appends to) is the honest fallback, and its mtime is a real "last
-        launch" rather than a made-up value. Both routes are local and best-effort: any failure
-        means "never launched".
-        """
-        from launcher.instances import get_instance, resolve_instance
+        """Use the same last-played time as the feel source picker."""
+        from launcher.instances import resolve_instance
 
         try:
-            instance = get_instance(version_id, self._game_dir())
-            if instance is not None and instance.last_played:
-                return float(instance.last_played)
             cfg, _ = config.load()
-            resolved = resolve_instance(version_id, cfg, self._game_dir())
-            log = resolved.launch_dir / "logs" / "latest.log"
-            if log.is_file():
-                return float(log.stat().st_mtime)
+            return resolve_instance(version_id, cfg, self._game_dir()).last_launch_stamp
         except Exception:  # noqa: BLE001 - a missing/unreadable instance just means "none"
             return 0.0
-        return 0.0
 
     def _refresh_last_launch(self) -> None:
         """The quiet bottom line: "last launch: <date> · <version>" or "never launched"."""

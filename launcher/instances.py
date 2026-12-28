@@ -162,6 +162,18 @@ class ResolvedInstance:
     server: str = ""  # direct-connect address; empty = no --server on the command line
     #: The profile this instance runs (see ``Instance.base_version``); empty = its own folder.
     base_version: str = ""
+    last_played: float = 0.0
+
+    @property
+    def last_launch_stamp(self) -> float:
+        """Prefer the recorded time, then the game log in the effective working directory."""
+        if self.last_played:
+            return self.last_played
+        log = self.launch_dir / "logs" / "latest.log"
+        try:
+            return log.stat().st_mtime if log.is_file() else 0.0
+        except OSError:
+            return 0.0
 
     @property
     def version_id(self) -> str:
@@ -553,6 +565,7 @@ def resolve_instance(
         memory_from_instance=from_instance,
         server=(inst.settings.server or "").strip(),
         base_version=inst.base_version,
+        last_played=inst.last_played,
     )
 
 
