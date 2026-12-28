@@ -30,11 +30,26 @@ import os
 import shutil
 import stat
 import tempfile
+import threading
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
+from weakref import WeakValueDictionary
 
 _LOGGER = logging.getLogger(__name__)
+_LOCKS: WeakValueDictionary[str, threading.Lock] = WeakValueDictionary()
+_LOCKS_GUARD = threading.Lock()
+
+
+def _path_lock(path: Path) -> threading.Lock:
+    """Share a lock across aliases while any writer holds or waits for it."""
+    key = os.path.normcase(str(path.resolve()))
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.Lock())
+
+
+class _FileChanged(Exception):
+    """Another process changed the source during a merge."""
 
 
 class OptionWriteResult(str, Enum):
@@ -75,7 +90,7 @@ def _backup_once(path: Path) -> None:
     shutil.copy2(path, backup)
 
 
-def _atomic_write(path: Path, text: str) -> None:
+def _atomic_write(path: Path, text: str, expected: tuple[bool, str]) -> None:
     """Write UTF-8/LF without a BOM, then replace the target in one step."""
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
@@ -85,6 +100,10 @@ def _atomic_write(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        # Minecraft does not take our lock. Compare the small file itself so equal-size
+        # edits and changes on filesystems with coarse timestamps are detected too.
+        if _read_text(path) != expected:
+            raise _FileChanged
         os.replace(tmp_name, path)
     except BaseException:
         try:
@@ -142,49 +161,59 @@ def apply_options(path: Path, updates: Mapping[str, str]) -> OptionWriteResult:
             if any(char in str(value) for char in "\r\n"):
                 raise ValueError("option values may not contain newlines")
         pending = {key: str(value) for key, value in updates.items()}
-
-        existed, original = _read_text(path)
-        lines = original.splitlines()
-        out: list[str] = []
-        seen: set[str] = set()
-        changed = False
-        for line in lines:
-            parsed = _line_key_and_prefix(line)
-            if parsed is None or parsed[0] not in pending:
-                out.append(line)
-                continue
-            key = parsed[0]
-            seen.add(key)
-            new_line = parsed[1] + pending[key]
-            out.append(new_line)
-            changed = changed or new_line != line
-        for key, value in pending.items():
-            if key in seen:
-                continue
-            out.append(f"{key}:{value}")
-            changed = True
-
-        if not changed:
-            return OptionWriteResult.UNCHANGED
-
-        # A read-only options.txt is a user decision (or a lock): report it instead of
-        # spending a backup and failing halfway through the write.
-        if existed:
-            mode = path.stat().st_mode
-            if not mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
-                _LOGGER.warning("options.txt is read-only; leaving it untouched: %s", path)
-                return OptionWriteResult.FAILED
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if existed:
-            _backup_once(path)
-        # Keep the source's trailing-newline style; brand-new files end with LF.
-        newline_at_end = original.endswith(("\n", "\r")) if existed and original else True
-        new_text = "\n".join(out) + ("\n" if newline_at_end else "")
-        _atomic_write(path, new_text)
+        with _path_lock(path):
+            for _ in range(3):
+                try:
+                    return _merge_and_write(path, pending)
+                except _FileChanged:
+                    continue
+            _LOGGER.warning("options file keeps changing; leaving it untouched: %s", path)
+            return OptionWriteResult.FAILED
     except Exception as exc:  # noqa: BLE001 - an options edit must never break a launch
         _LOGGER.warning("could not update %s: %s", path, exc)
         return OptionWriteResult.FAILED
+
+
+def _merge_and_write(path: Path, pending: Mapping[str, str]) -> OptionWriteResult:
+    existed, original = _read_text(path)
+    lines = original.splitlines()
+    out: list[str] = []
+    seen: set[str] = set()
+    changed = False
+    for line in lines:
+        parsed = _line_key_and_prefix(line)
+        if parsed is None or parsed[0] not in pending:
+            out.append(line)
+            continue
+        key = parsed[0]
+        seen.add(key)
+        new_line = parsed[1] + pending[key]
+        out.append(new_line)
+        changed = changed or new_line != line
+    for key, value in pending.items():
+        if key in seen:
+            continue
+        out.append(f"{key}:{value}")
+        changed = True
+
+    if not changed:
+        return OptionWriteResult.UNCHANGED
+
+    # A read-only options.txt is a user decision (or a lock): report it instead of
+    # spending a backup and failing halfway through the write.
+    if existed:
+        mode = path.stat().st_mode
+        if not mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
+            _LOGGER.warning("options.txt is read-only; leaving it untouched: %s", path)
+            return OptionWriteResult.FAILED
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if existed:
+        _backup_once(path)
+    # Keep the source's trailing-newline style; brand-new files end with LF.
+    newline_at_end = original.endswith(("\n", "\r")) if existed and original else True
+    new_text = "\n".join(out) + ("\n" if newline_at_end else "")
+    _atomic_write(path, new_text, (existed, original))
     return OptionWriteResult.WRITTEN
 
 

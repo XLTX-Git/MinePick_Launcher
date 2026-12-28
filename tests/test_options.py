@@ -20,9 +20,83 @@
 from __future__ import annotations
 
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
+from launcher.launch import options
 from launcher.launch.command import _ensure_options_lang
 from launcher.launch.options import OptionWriteResult, ensure_option, option_present
+
+
+def test_concurrent_feel_and_language_edits_share_a_path_lock(ws_tmp, monkeypatch):
+    path = ws_tmp / "options.txt"
+    path.write_text("lang:en_us\nfov:0.2\n", encoding="utf-8")
+    (ws_tmp / "alias").mkdir()
+    alias = ws_tmp / "alias" / ".." / "options.txt"
+    first_read = threading.Event()
+    second_started = threading.Event()
+    second_finished = threading.Event()
+    original_read = options._read_text
+
+    def hold_first_snapshot(file):
+        snapshot = original_read(file)
+        if not first_read.is_set():
+            first_read.set()
+            # An unlocked writer can finish while the first still holds an old snapshot.
+            assert second_started.wait(5)
+            second_finished.wait(1)
+        return snapshot
+
+    def set_language():
+        second_started.set()
+        _ensure_options_lang(alias, "zh_cn")
+        second_finished.set()
+
+    monkeypatch.setattr(options, "_read_text", hold_first_snapshot)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        feel = pool.submit(options.apply_options, path, {"fov": "0.6"})
+        assert first_read.wait(5)
+        language = pool.submit(set_language)
+        assert feel.result(timeout=8) is OptionWriteResult.WRITTEN
+        language.result(timeout=8)
+    assert path.read_text(encoding="utf-8") == "lang:zh_cn\nfov:0.6\n"
+    assert (ws_tmp / "options.txt.bak").read_text(encoding="utf-8") == "lang:en_us\nfov:0.2\n"
+
+
+def test_edit_retries_an_external_change_just_before_replace(ws_tmp, monkeypatch):
+    path = ws_tmp / "options.txt"
+    path.write_text("fov:0.2\n", encoding="utf-8")
+    sync = options.os.fsync
+    calls = []
+
+    def external_edit(fd):
+        sync(fd)
+        if not calls:
+            path.write_text("fov:0.7\n", encoding="utf-8")
+        calls.append(fd)
+
+    monkeypatch.setattr(options.os, "fsync", external_edit)
+    assert ensure_option(path, "lang", "zh_cn") is OptionWriteResult.WRITTEN
+    assert path.read_text(encoding="utf-8") == "fov:0.7\nlang:zh_cn\n"
+    assert not list(ws_tmp.glob("*.tmp"))
+
+
+def test_continuous_external_edits_are_not_overwritten(ws_tmp, monkeypatch):
+    path = ws_tmp / "options.txt"
+    path.write_text("fov:0\n", encoding="utf-8")
+    sync = options.os.fsync
+    calls = []
+
+    def external_edit(fd):
+        sync(fd)
+        calls.append(fd)
+        path.write_text(f"fov:{len(calls)}\n", encoding="utf-8")
+
+    monkeypatch.setattr(options.os, "fsync", external_edit)
+    assert ensure_option(path, "lang", "zh_cn") is OptionWriteResult.FAILED
+    assert 1 < len(calls) <= 5
+    assert path.read_text(encoding="utf-8") == f"fov:{len(calls)}\n"
+    assert not list(ws_tmp.glob("*.tmp"))
 
 
 def test_option_present_matches_the_exact_key_and_missing_file_is_false(ws_tmp):
