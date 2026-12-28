@@ -1007,8 +1007,8 @@ class _VersionList(QListWidget):
 
 
 class VersionsPage(QWidget):
-    launch_requested = Signal(str)
-    instance_requested = Signal(str)
+    launch_requested = Signal(str, object)
+    instance_requested = Signal(str, object)
     versions_changed = Signal()
 
     def __init__(self) -> None:
@@ -1190,7 +1190,7 @@ class VersionsPage(QWidget):
         self.open_instance_button.clicked.connect(self.open_instance_selected)
         self.detail_button.clicked.connect(self.show_details)
         self.launch_button.clicked.connect(
-            lambda: self.launch_requested.emit(self._selected_id() or "")
+            lambda: self.launch_requested.emit(self._selected_id() or "", self._installed_dir)
         )
         self.step.back_requested.connect(self._leave_step)
         self.step.start_requested.connect(self._start_from_step)
@@ -1233,7 +1233,8 @@ class VersionsPage(QWidget):
         )
 
     def _refresh_installed(self) -> None:
-        self._installed = set(list_installed_versions(self._game_dir()))
+        self._installed_dir = self._game_dir()
+        self._installed = set(list_installed_versions(self._installed_dir))
 
     def _selected_id(self) -> str | None:
         item = self.list.currentItem()
@@ -2336,7 +2337,7 @@ class VersionsPage(QWidget):
         if version_id not in self._installed:
             set_app_status(self, tr("versions.msg.open_instance_fail", version_id), "error")
             return
-        self.instance_requested.emit(version_id)
+        self.instance_requested.emit(version_id, self._installed_dir)
 
     def show_details(self) -> None:
         version_id = self._selected_id()

@@ -687,9 +687,9 @@ class InstancesPage(QWidget):
     """Two-level instance browser, plus the drill-down detail page it reveals on request."""
 
     #: A card (or the 管理 affordance drawn on it) asks the window to open the detail page.
-    instance_open_requested = Signal(str)
+    instance_open_requested = Signal(str, object)
     #: A card's 使用 button (or a double-click on the card) asks the window to make it current.
-    instance_use_requested = Signal(str)
+    instance_use_requested = Signal(str, object)
     #: The detail page's back control asks to return to the grid.
     back_requested = Signal()
     #: The detail page's back control when the card was opened from the launch page: the window
@@ -716,7 +716,7 @@ class InstancesPage(QWidget):
         self._last_scan: _ScanData | None = None
         self._scan_generation = 0
         #: Set while a reveal still has to be scrolled into view once the layout has run.
-        self._pending_reveal: str | None = None
+        self._pending_reveal: tuple[Path | None, str] | None = None
         self._reveal_timer = QTimer(self)
         self._reveal_timer.setSingleShot(True)
         self._reveal_timer.timeout.connect(self._reveal_pending_card)
@@ -893,13 +893,15 @@ class InstancesPage(QWidget):
 
     # ---------- page navigation ----------
 
-    def open_instance(self, instance_id: str, *, origin: str = "list") -> bool:
+    def open_instance(
+        self, instance_id: str, *, origin: str = "list", game_dir: Path | None = None
+    ) -> bool:
         """Show one instance's detail page (the window calls this for every drill-down route).
 
         ``origin`` names the page that asked for it, and only decides where the back control goes and
         what it says: the card grid returns to the grid, the launch page returns to the launch page.
         """
-        found = self.select_instance(instance_id)
+        found = self.select_instance(instance_id, game_dir=game_dir)
         if not found:
             return False
         self._detail_origin = origin
@@ -921,7 +923,7 @@ class InstancesPage(QWidget):
         still 0px tall. The immediate attempt covers the already-laid-out case; the queued one covers
         the page that has just been shown, one event-loop turn later.
         """
-        self._pending_reveal = card.instance_id
+        self._pending_reveal = (self._game_dir, card.instance_id)
         self._scroll_card_into_view(card)
         self._reveal_timer.start(0)
 
@@ -941,8 +943,9 @@ class InstancesPage(QWidget):
 
     def _reveal_pending_card(self) -> None:
         """Finish a reveal after the layout has run: scroll to the card the pane was asked for."""
-        instance_id, self._pending_reveal = self._pending_reveal, None
-        self._scroll_card_into_view(self.card_for(instance_id))
+        pending, self._pending_reveal = self._pending_reveal, None
+        if pending and pending[0] == self._game_dir:
+            self._scroll_card_into_view(self.card_for(pending[1]))
 
     def show_list(self) -> None:
         """Return to the card grid, putting keyboard focus back on the selected card's 使用 button.
@@ -964,7 +967,7 @@ class InstancesPage(QWidget):
                 self._ensure_card_visible(card)
         self.list_shown.emit()
 
-    def reveal_instance(self, instance_id: str) -> bool:
+    def reveal_instance(self, instance_id: str, *, game_dir: Path | None = None) -> bool:
         """Show the grid scrolled to one instance, make it the selected card, then focus it.
 
         This is what arriving from the launch page's 实例选择 does: the stored instance is selected
@@ -973,8 +976,8 @@ class InstancesPage(QWidget):
         the current folder, so otherwise the row would simply not exist.
         """
         wanted = str(instance_id or "").strip()
-        found = self.select_instance(wanted) if wanted else False
-        card = self.card_for(wanted)
+        found = self.select_instance(wanted, game_dir=game_dir) if wanted else False
+        card = self.card_for(wanted) if found else None
         if card is not None:
             self._ensure_card_visible(card)
         self.show_list()
@@ -983,7 +986,9 @@ class InstancesPage(QWidget):
     def reveal_current_instance(self) -> bool:
         """Scroll to the instance the launcher is set to start on (no-op when none is stored)."""
         cfg, _ = config.load()
-        return self.reveal_instance(str(cfg.selected_instance or "").strip())
+        return self.reveal_instance(
+            str(cfg.selected_instance or "").strip(), game_dir=config.active_game_dir(cfg)
+        )
 
     def current_view(self) -> QWidget:
         return self.view_stack.currentWidget()
@@ -996,8 +1001,11 @@ class InstancesPage(QWidget):
         else:
             self.back_requested.emit()
 
-    def _open_requested(self, instance_id: str) -> None:
-        self.instance_open_requested.emit(instance_id)
+    def _open_requested(self, game_dir: Path, instance_id: str) -> None:
+        self.instance_open_requested.emit(instance_id, game_dir)
+
+    def _use_requested(self, game_dir: Path, instance_id: str) -> None:
+        self.instance_use_requested.emit(instance_id, game_dir)
 
     # ---------- the folder rail ----------
 
@@ -1287,8 +1295,8 @@ class InstancesPage(QWidget):
                 current=inst.id == scan.current_id,
                 parent=self.groups_view,
             )
-            card.use_requested.connect(self.instance_use_requested)
-            card.manage_requested.connect(self._open_requested)
+            card.use_requested.connect(partial(self._use_requested, scan.game_dir))
+            card.manage_requested.connect(partial(self._open_requested, scan.game_dir))
             # The card body's tooltip keeps the two facts the card itself elides: the profile label
             # beside the display name (when they differ) and the folder the instance lives in.
             card.setToolTip(self._row_text(inst) + "\n" + str(instance_dir(scan.game_dir, inst.id)))
@@ -1452,30 +1460,41 @@ class InstancesPage(QWidget):
         self._selected_id = found
         self._on_selection_changed()
 
-    def select_instance(self, instance_id: str) -> bool:
+    def select_instance(self, instance_id: str, *, game_dir: Path | None = None) -> bool:
         """Show one instance in the selection model (used by the versions/launch pages).
 
-        The grid only ever shows the current game folder, so an instance that lives in another
-        folder switches the folder first: the detail pane resolves its paths against the current one.
+        An explicit folder is part of the identity. Only an id-only lookup may try other folders
+        after the current folder has been read successfully.
         """
         wanted = str(instance_id or "").strip()
         if not wanted:
             self.refresh(select=None)
             return False
-        if wanted not in self._instances:
-            folder = self._folder_containing(wanted)
-            if folder is not None and not self._is_active_folder(folder.path):
-                self.switch_folder(folder.path, move_focus=False)
-        self.refresh(select=wanted)
-        found = self._selected_id == wanted
-        if not found:
-            set_app_status(self, tr("instances.msg.not_found", wanted), "warning")
-        return found
+        if game_dir is None or config.same_game_folder(game_dir, config.active_game_dir()):
+            # The first worker may still be pending, or the rows may belong to the previous
+            # folder. Do the action's synchronous refresh before deciding the id is missing.
+            self.refresh(select=wanted)
+            if self._last_scan.error:
+                set_app_status(self, tr("instances.fetch_fail", self._last_scan.error), "error")
+                return False
+            if self._selected_id == wanted:
+                return True
+        folder = self._folder_containing(wanted, game_dir)
+        if folder is not None:
+            if not self.switch_folder(folder.path, move_focus=False):
+                return False
+            self._select(wanted)
+            if self._selected_id == wanted:
+                return True
+        set_app_status(self, tr("instances.msg.not_found", wanted), "warning")
+        return False
 
-    def _folder_containing(self, instance_id: str):
+    def _folder_containing(self, instance_id: str, game_dir: Path | None = None):
         """The registered folder that holds ``instance_id``, or None when no folder does."""
         cfg, _ = config.load()
         for folder in ordered_folders(cfg.effective_game_folders()):
+            if game_dir is not None and not config.same_game_folder(game_dir, folder.path):
+                continue
             if self._is_active_folder(folder.path):
                 continue
             try:

@@ -109,6 +109,150 @@ def _configure(monkeypatch, ws_tmp, game):
     config_mod.save(cfg, cfg_path)
 
 
+@pytest.fixture
+def delayed_scan(monkeypatch, ws_tmp):
+    """Hold the first scan's reply until after the navigation request."""
+    from gui.pages import instances_page
+
+    current, other = ws_tmp / "main", ws_tmp / "other"
+    for game in (current, other):
+        _make_instance(game, "shared")
+    _make_instance(other, "only-other")
+    _configure(monkeypatch, ws_tmp, current)
+    cfg, path = config_mod.load()
+    cfg.add_game_folder(other)
+    cfg.selected_instance = "shared"
+    config_mod.save(cfg, path)
+    replies = []
+    original = instances_page.run_in_background
+
+    def delay(task, *args, **kwargs):
+        if task.__name__ == "_scan_task":
+            replies.append(lambda: kwargs["on_result"](task(*args)))
+            return None
+        return original(task, *args, **kwargs)
+
+    monkeypatch.setattr(instances_page, "run_in_background", delay)
+    return current, other, replies
+
+
+@pytest.mark.parametrize("method", ["select_instance", "reveal_instance"])
+def test_delayed_first_scan_prefers_the_current_folder(app, delayed_scan, method):
+    from gui.pages.instances_page import InstancesPage
+
+    current, other, replies = delayed_scan
+    page = InstancesPage()
+    try:
+        assert replies and not page.cards()
+        assert getattr(page, method)("shared")
+        assert config_mod.active_game_dir() == current
+        assert page.detail.game_dir == current
+        replies.pop()()
+        assert page.detail.instance_id == "shared"
+        assert page._game_dir == current
+        # An unqualified lookup can still switch after confirming a real miss.
+        assert page.select_instance("only-other")
+        assert page.detail.game_dir == other
+    finally:
+        page.deleteLater()
+        _wait_for_workers(app)
+
+
+@pytest.mark.parametrize("source", ["list", "settings", "versions"])
+def test_cross_page_request_keeps_the_source_folder(app, delayed_scan, monkeypatch, source):
+    from gui.main_window import MainWindow
+
+    current, other, replies = delayed_scan
+    window = MainWindow()
+    try:
+        if source == "versions":
+            versions = window.pages["versions"]
+            monkeypatch.setattr(versions, "_selected_id", lambda: "shared")
+            request = versions.open_instance_selected
+        else:
+            launch = window.pages["launch"]
+            launch.set_version_id("shared")
+            button = launch.select_instance_button if source == "list" else launch.instance_settings_button
+            request = button.click
+
+        # The source still shows current/shared when the active folder changes.
+        cfg, path = config_mod.load()
+        assert cfg.set_active_game_folder(other)
+        config_mod.save(cfg, path)
+        page = window.pages["instances"]
+        page.refresh()
+        assert page._game_dir == other and page.card_for("shared") is not None
+        request()
+        assert replies
+        for deliver in replies:
+            deliver()
+        assert page.detail.instance_id == "shared"
+        assert page.detail.game_dir == current
+        assert config_mod.active_game_dir() == current
+    finally:
+        window.close()
+        window.deleteLater()
+        _wait_for_workers(app)
+
+
+def test_explicit_folder_never_substitutes_another_copy(app, delayed_scan, monkeypatch):
+    from gui.pages import instances_page
+
+    current, other, _ = delayed_scan
+    page = instances_page.InstancesPage()
+    try:
+        assert not page.reveal_instance("only-other", game_dir=current)
+        assert config_mod.active_game_dir() == current
+        monkeypatch.setattr(instances_page, "folder_switch_block_reason", lambda window: "busy")
+        assert not page.open_instance("shared", game_dir=other)
+        assert config_mod.active_game_dir() == current
+        assert page.detail.instance_id is None
+    finally:
+        page.deleteLater()
+        _wait_for_workers(app)
+
+
+def test_failed_scan_cannot_trigger_another_folder(app, delayed_scan, monkeypatch):
+    from gui.pages import instances_page
+
+    current, _, _ = delayed_scan
+    original = instances_page.list_instances
+
+    def unreadable(game_dir):
+        if game_dir == current:
+            raise PermissionError("unreadable")
+        return original(game_dir)
+
+    monkeypatch.setattr(instances_page, "list_instances", unreadable)
+    page = instances_page.InstancesPage()
+    try:
+        assert not page.select_instance("shared")
+        assert config_mod.active_game_dir() == current
+    finally:
+        page.deleteLater()
+
+
+def test_stale_use_button_cannot_select_another_folders_copy(app, delayed_scan):
+    from gui.main_window import MainWindow
+
+    _, other, _ = delayed_scan
+    window = MainWindow()
+    try:
+        page = window.pages["instances"]
+        page.refresh()
+        cfg, path = config_mod.load()
+        assert cfg.set_active_game_folder(other)
+        cfg.selected_instance = "only-other"
+        config_mod.save(cfg, path)
+        page.card_for("shared").use_button.click()
+        assert config_mod.load()[0].selected_instance == "only-other"
+        assert config_mod.active_game_dir() == other
+    finally:
+        window.close()
+        window.deleteLater()
+        _wait_for_workers(app)
+
+
 def test_construction_starts_a_background_scan_with_a_visible_placeholder(
     app, monkeypatch, ws_tmp
 ):

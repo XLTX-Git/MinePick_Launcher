@@ -215,8 +215,8 @@ def _count_worlds(saves_dir: Path) -> int:
 
 class LaunchPage(QWidget):
     account_changed = Signal()
-    instance_requested = Signal(str)  # show this profile on the instances page
-    instance_settings_requested = Signal(str)  # ... and open its per-instance settings
+    instance_requested = Signal(str, object)  # profile id and the folder it was listed in
+    instance_settings_requested = Signal(str, object)  # ... and open its per-instance settings
     account_requested = Signal()  # the account button jumps to the account page
 
     def __init__(self) -> None:
@@ -608,7 +608,7 @@ class LaunchPage(QWidget):
         if not version_id:
             set_app_status(self, tr("launch.msg.need_id"), "warning")
             return
-        self.instance_requested.emit(version_id)
+        self.instance_requested.emit(version_id, self._version_dir)
 
     def _request_instance_settings(self) -> None:
         """Jump to the selected profile's per-instance settings."""
@@ -616,7 +616,7 @@ class LaunchPage(QWidget):
         if not version_id:
             set_app_status(self, tr("launch.msg.need_id"), "warning")
             return
-        self.instance_settings_requested.emit(version_id)
+        self.instance_settings_requested.emit(version_id, self._version_dir)
 
     def set_version_id(self, version_id: str) -> None:
         """Show/launch this profile (the versions and instances pages hand one over).
@@ -624,6 +624,7 @@ class LaunchPage(QWidget):
         The launch page is the one place that decides which profile the launcher will run, so the
         choice is written to ``config.selected_instance`` here instead of being kept in memory only.
         """
+        self._version_dir = self._game_dir()
         self._version_id = str(version_id or "").strip()
         self._remember_selected_instance(self._version_id)
         self._refresh_version_block()
@@ -653,7 +654,8 @@ class LaunchPage(QWidget):
 
         cfg, _ = config.load()
         stored = str(cfg.selected_instance or "").strip()
-        installed = sorted(list_installed_versions(self._game_dir()))
+        self._version_dir = self._game_dir()
+        installed = sorted(list_installed_versions(self._version_dir))
         self._version_choices = [(display_version_name(vid), vid) for vid in installed]
         ids = [version_id for _label, version_id in self._version_choices]
         if stored and stored in ids:

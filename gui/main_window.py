@@ -894,28 +894,36 @@ class MainWindow(QMainWindow):
                 resources.refresh()
         self._refresh_current_folder_label()
 
-    def _goto_launch(self, version_id: str) -> None:
-        self.pages["launch"].set_version_id(version_id)
-        self.sidebar.setCurrentRow(0)
+    def _goto_launch(self, version_id: str, game_dir: Path | None = None) -> None:
+        from launcher import config
 
-    def _goto_instances_list(self, version_id: str = "") -> None:
+        if game_dir is not None and not config.same_game_folder(game_dir, config.active_game_dir()):
+            # A retired row cannot select a different folder's same-named launch target.
+            self.set_status(tr("instances.msg.not_found", version_id), "warning")
+            return
+        self.pages["launch"].set_version_id(version_id)
+        self.sidebar.setCurrentRow(NAV_KEYS.index("launch"))
+
+    def _goto_instances_list(self, version_id: str = "", game_dir: Path | None = None) -> None:
         """Open the card grid scrolled to one instance (the launch page's 实例选择)."""
         from launcher import config
 
-        self.sidebar.setCurrentRow(NAV_KEYS.index("instances"))
         cfg, _ = config.load()
         wanted = str(version_id or "").strip() or str(cfg.selected_instance or "").strip()
-        self.pages["instances"].reveal_instance(wanted)
+        target = game_dir or config.active_game_dir(cfg)
+        self.sidebar.setCurrentRow(NAV_KEYS.index("instances"))
+        self.pages["instances"].reveal_instance(wanted, game_dir=target)
 
-    def _on_instance_use_requested(self, instance_id: str) -> None:
+    def _on_instance_use_requested(self, instance_id: str, game_dir: Path) -> None:
         """A card's 使用: store it as the launch target and return to the launch page."""
-        self.pages["launch"].set_version_id(instance_id)  # writes config.selected_instance
-        self.sidebar.setCurrentRow(NAV_KEYS.index("launch"))
+        self._goto_launch(instance_id, game_dir)
 
-    def _goto_instance(self, version_id: str, origin: str = "list") -> None:
+    def _goto_instance(
+        self, version_id: str, game_dir: Path | None = None, *, origin: str = "list"
+    ) -> bool:
         """Open one instance's detail page, whichever page asked for it."""
         self.sidebar.setCurrentRow(NAV_KEYS.index("instances"))
-        self.pages["instances"].open_instance(version_id, origin=origin)
+        return self.pages["instances"].open_instance(version_id, origin=origin, game_dir=game_dir)
 
     def _on_instance_detail_return_to_launch(self) -> None:
         """The detail page was opened from the launch page: the way back is the launch page."""
@@ -928,12 +936,12 @@ class MainWindow(QMainWindow):
         self.set_nav_rail_visible(True)
         self.pages["instances"].show_list()
 
-    def _goto_instance_settings(self, version_id: str) -> None:
+    def _goto_instance_settings(self, version_id: str, game_dir: Path | None = None) -> None:
         """Open the per-instance settings card of the profile selected on the launch page."""
         from gui.pages.instance_detail import TAB_OVERVIEW
 
-        self._goto_instance(version_id, origin="launch")
-        self.pages["instances"].detail.set_tab(TAB_OVERVIEW)
+        if self._goto_instance(version_id, game_dir, origin="launch"):
+            self.pages["instances"].detail.set_tab(TAB_OVERVIEW)
 
     def _goto_account(self) -> None:
         """The launch page's account button: switching happens on the account page."""
