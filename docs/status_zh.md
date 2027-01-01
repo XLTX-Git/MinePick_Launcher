@@ -33,7 +33,11 @@
 ## CI
 
 `main` 上最后一次运行（`6a04ddd`）是绿的：`lint`、`test (ubuntu-latest)`、`test (windows-latest)`。
-注意 CI 跑的是测试套件的 **66 个文件子集**（`@.github/ci-tests.txt`），不是全量。
+该次运行覆盖了 `@.github/ci-tests.txt` 中的 66 个文件。
+
+快照之后，快速 CI 仍在推送到 `main`、提交 PR 和手动触发时跑子集。独立的 **Full tests** 工作流每天
+北京时间 03:17（UTC 19:17）或手动触发时，在 Windows 和 Ubuntu 上运行全量 `python -m pytest -q tests`。
+快速 CI 不会取消这些全量任务。
 
 ## 测试证据
 

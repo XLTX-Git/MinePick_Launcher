@@ -18,7 +18,7 @@
 ## REL-1 - 发布 0.5.0（仅维护者可发起）
 
 九份 README 的版本横幅、`tests/test_release_version.LAST_RELEASED`、一次全量 `pytest -q`、
-`ui_regression.py --quick` 门槛、`MINE_PICK_SLOW_TESTS=1`、重建并签名的 EXE 加一次提权冒烟、
+`ui_regression.py --quick` 门槛、重建并签名的 EXE 加一次提权冒烟、
 重建 `Source_code.zip`、刷新 `Releases/`、打 `v0.5.0` 标签并发布。步骤见
 [`github_release_zh.md`](github_release_zh.md)。
 

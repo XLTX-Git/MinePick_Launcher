@@ -129,7 +129,7 @@ Version bumps, the `vX.Y.Z` tag, `Releases/` artifacts, the README banners and t
 the maintainer says so. The parts of the checklist that are easiest to forget:
 
 - version identical in the code, `pyproject.toml` and all nine READMEs;
-- the slow tests run once with `MINE_PICK_SLOW_TESTS=1` (they are skipped otherwise);
+- the full suite runs with `python -m pytest -q`, including slow tests by default;
 - the EXE rebuilt, signature `Valid`, smoke test exit 0 - the smoke run is a **separate, elevated** step,
   not part of the build batch;
 - `Releases/MinePick_Launcher.exe` and `Releases/Source_code.zip` (copied from `dist/`) opened and checked:

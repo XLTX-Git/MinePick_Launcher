@@ -22,7 +22,7 @@ it in the release commit rather than adding a second status page.
 ## REL-1 - Release 0.5.0 (maintainer only)
 
 Version banners in the nine READMEs, `tests/test_release_version.LAST_RELEASED`, a full `pytest -q`, the
-`ui_regression.py --quick` gate, `MINE_PICK_SLOW_TESTS=1`, a rebuilt and signed EXE with an elevated
+`ui_regression.py --quick` gate, a rebuilt and signed EXE with an elevated
 smoke run, a regenerated `Source_code.zip`, refreshed `Releases/`, the `v0.5.0` tag and the GitHub
 release. Steps live in [`github_release.md`](github_release.md).
 

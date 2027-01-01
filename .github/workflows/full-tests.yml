@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 WDNDXLTX
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Full tests
+
+# Independent of fast CI. Each manual or scheduled run gets both platforms,
+# even when another run is in progress on the same ref.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 19 * * *"  # 19:17 UTC, 03:17 in Beijing
+
+permissions:
+  contents: read
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_NO_INPUT: "1"
+  PYTHONUNBUFFERED: "1"
+  PYTHONUTF8: "1"
+  QT_QPA_PLATFORM: offscreen
+
+jobs:
+  full-tests:
+    name: Full pytest (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-tests
+
+      - name: Run the entire test suite
+        run: python -m pytest -q tests

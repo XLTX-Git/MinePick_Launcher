@@ -34,7 +34,11 @@ artifacts all still say 0.4.2. The release steps live in [`github_release.md`](g
 ## CI
 
 The last run on `main` (`6a04ddd`) is green: `lint`, `test (ubuntu-latest)` and `test (windows-latest)`.
-CI runs a 66-file subset of the suite (`@.github/ci-tests.txt`), not the whole thing.
+That run covered the 66-file subset in `@.github/ci-tests.txt`.
+
+Fast CI continues to run the subset on pushes to `main`, pull requests and manual
+dispatch. The separate **Full tests** workflow runs `python -m pytest -q tests` on Windows and Ubuntu
+daily at 19:17 UTC and on manual dispatch. Fast CI cannot cancel those runs.
 
 ## Test evidence
 
