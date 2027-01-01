@@ -257,6 +257,12 @@ def _no_screen_windows():
 
     application = QApplication.instance() or QApplication([])
     platform = application.platformName()
+    if platform == QPA_OFFSCREEN:
+        # The recorder ignores every offscreen event. Keep the application alive for the
+        # session without sending every paint and layout event through Python.
+        yield None
+        return
+
     recorder = _ScreenWindowRecorder(platform)
     application.installEventFilter(recorder.qt_object)
     try:
