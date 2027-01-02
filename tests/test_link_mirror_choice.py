@@ -147,6 +147,7 @@ def test_the_automatic_choice_races_the_mirrors(monkeypatch, ws_tmp) -> None:
     fast = FakeMirror(b"x")
     slow = FakeMirror(b"x", delay=0.2)
     servers = (fast, slow)
+    report_path = ws_tmp / "mirror-pick.json"
     try:
         chosen = mirror_module.choose_mirror(
             version="0.4.2",
@@ -156,12 +157,18 @@ def test_the_automatic_choice_races_the_mirrors(monkeypatch, ws_tmp) -> None:
                 mirror_module.Mirror("gitee", "Gitee", slow.base_url),
             ),
             preferred=mirror_module.configured_key(),
-            path=ws_tmp / "mirror-pick.json",
+            path=report_path,
             timeout=2.0,
         )
         assert chosen.key == "cnb"
         assert wait_until(lambda: all(server.requests("HEAD") >= 1 for server in servers))
-        report = mirror_module.read_report(ws_tmp / "mirror-pick.json")
+        # The server records HEAD before returning its response. Wait for the
+        # background probe to publish both measurements before reading the winner.
+        assert wait_until(
+            lambda: mirror_module.read_report(report_path).latency("gitee") is not None,
+            timeout=5.0,
+        )
+        report = mirror_module.read_report(report_path)
         assert report.chosen == "cnb"
         assert report.latency("cnb") is not None
     finally:
