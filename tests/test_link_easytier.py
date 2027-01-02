@@ -265,13 +265,19 @@ def test_verify_archive_checks_size_and_hash(data_dir, ws_tmp) -> None:
 # ------------------------------------------------------------------ fallback categories
 
 
-def test_probe_without_install_returns_missing(data_dir) -> None:
+@pytest.fixture()
+def supported_platform(monkeypatch):
+    """Exercise the CLI paths even on hosts without a native release asset."""
+    monkeypatch.setattr(easytier, "package_for_platform", lambda: easytier.EASYTIER_PACKAGE)
+
+
+def test_probe_without_install_returns_missing(data_dir, supported_platform) -> None:
     result = probe_nat_types(install_if_missing=False)
     assert result.error is NatProbeError.MISSING
     assert not result.tested
 
 
-def test_install_failure_returns_install_category(data_dir) -> None:
+def test_install_failure_returns_install_category(data_dir, supported_platform) -> None:
     def installer():
         raise ComponentError("tools.fail.download", "mirror unavailable")
 
@@ -280,7 +286,7 @@ def test_install_failure_returns_install_category(data_dir) -> None:
     assert "mirror unavailable" in result.detail
 
 
-def test_probe_uses_an_explicit_cli_and_never_installs(ws_tmp) -> None:
+def test_probe_uses_an_explicit_cli_and_never_installs(ws_tmp, supported_platform) -> None:
     cli = ws_tmp / "easytier-cli.exe"
     cli.write_bytes(b"stub")
 

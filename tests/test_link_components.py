@@ -325,13 +325,19 @@ def _installed_tree(data_dir) -> tuple[Path, Path]:
     return terracotta, easytier
 
 
-def test_remove_deletes_only_the_terracotta_tree(data_dir) -> None:
+def test_remove_deletes_only_the_terracotta_tree(data_dir, monkeypatch) -> None:
     """The EasyTier payload belongs to the network self-check and must survive the cleanup."""
+    from launcher.link import components
+
+    # The fixture installs the Windows package, even on a POSIX host.
+    monkeypatch.setattr(components, "package_for_platform", lambda: components.TERRACOTTA_PACKAGE)
     terracotta, easytier = _installed_tree(data_dir)
+    assert component_status().downloaded
     expected = sum(path.stat().st_size for path in terracotta.rglob("*") if path.is_file())
     assert remove() == expected
     assert not terracotta.exists()
     assert (easytier / "easytier-core.exe").read_bytes() == b"y" * 64
+    assert not component_status().downloaded
     assert component_status().supported, "removing the payload must not change platform support"
 
 
@@ -351,7 +357,9 @@ def test_a_locked_payload_raises_the_locked_key_with_the_os_reason(data_dir, mon
     def refuse(target, *args, **kwargs):
         if Path(target) == terracotta:
             # The shape a real sharing violation has on Windows: errno 13 plus winerror 32.
-            raise PermissionError(13, "The process cannot access the file", str(locked), 32)
+            error = PermissionError(13, "The process cannot access the file", str(locked))
+            error.winerror = 32  # POSIX ignores the fourth OSError constructor argument.
+            raise error
         return real_rmtree(target, *args, **kwargs)
 
     monkeypatch.setattr("launcher.link.components.shutil.rmtree", refuse)
