@@ -144,7 +144,7 @@ def test_settings_page_applies_and_resets_a_valid_color(app, monkeypatch, ws_tmp
     app.processEvents()
     try:
         theme_name = page.theme_combo.currentData() or "dark"
-        expected_default = theme.theme_palette(theme_name)["BG_TOPBAR"]
+        expected_default = theme.theme_palette(theme.resolve_theme(theme_name))["BG_TOPBAR"]
         assert page.title_bar_edit.text() == ""
         assert page.title_bar_edit.placeholderText() == expected_default
         page.title_bar_edit.setText("#E08A3C")

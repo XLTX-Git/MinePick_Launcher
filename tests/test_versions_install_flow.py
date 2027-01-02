@@ -405,12 +405,16 @@ def test_opening_another_loader_closes_the_previous_one(page, app) -> None:
 
 
 def test_a_build_date_is_shown_only_when_the_source_has_one() -> None:
+    from datetime import datetime
+
     from gui.pages import versions_install_flow
 
     assert versions_install_flow._published_text("") == ""
-    assert versions_install_flow._published_text("2026-11-12T21:29:00+08:00") == (
-        "2026/11/12 21:29"
-    )
+    stamp = "2026-11-12T21:29:00+08:00"
+    local = datetime.fromisoformat(stamp).astimezone()
+    expected = f"{local.year}/{local.month}/{local.day} {local:%H:%M}"
+    assert versions_install_flow._published_text(stamp) == expected
+    assert versions_install_flow._published_text("2026-11-12T13:29:00Z") == expected
     assert versions_install_flow._published_text("2026-11-12") == "2026/11/12"
     # A malformed value is printed as the source sent it, never replaced by an invented date.
     assert versions_install_flow._published_text("not-a-date") == "not-a-date"
