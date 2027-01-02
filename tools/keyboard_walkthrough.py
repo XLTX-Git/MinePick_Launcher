@@ -294,17 +294,19 @@ def _page_focus_stops(page) -> list:
     from PySide6.QtWidgets import QWidget
 
     stops: list = []
-    seen: set[int] = set()
+    # Keep the PySide wrappers alive. Qt-owned children can otherwise lose their
+    # wrapper between iterations and a different widget can reuse the same id.
+    seen: set[QWidget] = set()
     node = page
     for _ in range(FOCUS_CHAIN_LIMIT):
         node = node.nextInFocusChain()
-        if node is None or node is page or id(node) in seen:
+        if node is None or node is page or node in seen:
             break  # the chain is circular and has come back to where it started
-        seen.add(id(node))
+        seen.add(node)
         if not isinstance(node, QWidget):
             continue  # a QAction carries no focus of its own
-        if not (node is page or page.isAncestorOf(node)):
-            break  # left the page subtree: everything from here belongs to another page
+        if not page.isAncestorOf(node):
+            continue  # lazy construction can interleave subtrees in the window chain
         if _is_internal(node):
             continue  # Qt's part of a compound control, not a stop a user reaches on its own
         if node.focusPolicy() == Qt.FocusPolicy.NoFocus:
@@ -404,11 +406,13 @@ def _repolish(app, *widgets) -> None:
     supposedly different states byte-identical - and made this whole check report "no visible focus"
     for controls whose appearance does change.
     """
+    from PySide6.QtWidgets import QWidget
+
     for widget in widgets:
         style = widget.style()
         style.unpolish(widget)
         style.polish(widget)
-        widget.update()
+        QWidget.update(widget)  # item views also have update(index)
     app.processEvents()
 
 
@@ -670,8 +674,12 @@ def main() -> int:
         if page is None:
             failures.append(f"页面 `{key}` 不存在")
             continue
-        window.stack.setCurrentIndex(index)
+        # Stack indices follow lazy construction order, not sidebar order.
+        window.sidebar.setCurrentRow(index)
         app.processEvents()
+        if window.stack.currentWidget() is not page:
+            failures.append(f"页面 `{key}`:导航未切换到目标页面")
+            continue
         path, stops, widgets, closed = _walk(app, page, selectors)
         total += len(path)
         if not path:
