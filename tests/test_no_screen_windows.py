@@ -54,12 +54,12 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 WORK = TESTS / ".work" / "no_screen_windows"
 CONFTEST_PATH = TESTS / "conftest.py"
-CHILD_DATA_DIR = ROOT / "build" / "no_screen_windows_child_data"
+CHILD_DATA_DIR = WORK / "child_data"
 #: A file a child writes only after it has proven the firewall recorded the window it showed. The
-#: parent deletes it before the run and requires that it stays absent: an exit code can be 0 for reasons
+#: parent deletes it before the run and requires a fresh verdict: an exit code can be 0 for reasons
 #: nobody intended, while an assertion that ran and decided cannot.
 VERDICT_ENV = "NO_SCREEN_VERDICT"
-VERDICT_PATH = ROOT / "build" / "no_screen_verdict.txt"
+VERDICT_PATH = WORK / "no_screen_verdict.txt"
 
 _CHILD_CONFTEST = """\
 # SPDX-FileCopyrightText: 2026 WDNDXLTX
