@@ -284,6 +284,11 @@ def test_digest_is_valid_only_with_a_matching_sha256(ws_tmp) -> None:
 
 def test_signature_policy_requires_a_trusted_pinned_publisher(monkeypatch) -> None:
     """A matching subject alone cannot establish the publisher's identity."""
+    from types import SimpleNamespace
+
+    # Exercise the Windows policy with a fake PowerShell response. Mutating
+    # os.name process-wide would also change which Path class pathlib creates.
+    monkeypatch.setattr(updates, "os", SimpleNamespace(name="nt"))
     reply = {"stdout": ""}
 
     class _Completed:

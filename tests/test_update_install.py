@@ -189,7 +189,6 @@ def test_a_digest_mismatch_is_refused_and_nothing_is_staged(ws_tmp, monkeypatch)
 def test_a_missing_digest_falls_back_to_the_signature(ws_tmp, monkeypatch) -> None:
     seen: list[Path] = []
     monkeypatch.setattr(updates, "signature_is_valid", lambda path: seen.append(Path(path)) or True)
-    monkeypatch.setattr(updates.os, "name", "nt")  # the fallback only exists on Windows
     respx.get(EXE_URL).mock(return_value=httpx.Response(200, content=PAYLOAD))
     path = updates.download_release_exe(_release(), ws_tmp, client=httpx.Client())
     assert path.read_bytes() == PAYLOAD

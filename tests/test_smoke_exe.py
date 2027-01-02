@@ -227,13 +227,21 @@ def _with_measured_facts(label, restricted):
     return _Patch()
 
 
-def test_the_preflight_refuses_a_low_integrity_exe_in_a_restricted_session(stand_in, capsys):
+def test_the_preflight_refuses_a_low_integrity_exe_in_a_restricted_session(
+    stand_in, capsys, monkeypatch
+):
     """The combination that cannot unpack must be refused before anything is started.
 
     The two measured facts are injected rather than arranged: a real low-integrity EXE in a real
     restricted session is exactly the run this guard exists to prevent, and it is also the run that
     puts a native message box on screen.
     """
+    from types import SimpleNamespace
+
+    # The refusal must happen before process creation. Supply the Windows
+    # preflight inputs locally, leaving pathlib and the host OS untouched.
+    monkeypatch.setattr(smoke_exe, "os", SimpleNamespace(name="nt", environ=os.environ))
+    monkeypatch.setattr(smoke_exe, "process_integrity", lambda: "low")
     with _with_measured_facts("low", 4):
         assert run_rig(stand_in, "cooperative") == 2
     out = capsys.readouterr().out
