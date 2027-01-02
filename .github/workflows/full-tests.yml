@@ -33,5 +33,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-tests
 
-      - name: Run the entire test suite
+      # The screen-firewall self-test opts a child process into native Qt.
+      # Give xcb a virtual display while the rest of pytest stays offscreen.
+      - name: Install Xvfb, Qt xcb dependencies and layout test fonts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libx11-xcb1 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 \
+            libxcb-xkb1 libxrender1 fonts-noto-cjk fonts-crosextra-carlito
+
+      - name: Run the entire test suite on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m pytest -q tests
+
+      - name: Run the entire test suite on Windows
+        if: runner.os == 'Windows'
         run: python -m pytest -q tests
