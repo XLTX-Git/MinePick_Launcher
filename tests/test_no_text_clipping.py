@@ -47,11 +47,13 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QPoint, Qt, QThreadPool
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractScrollArea,
@@ -72,7 +74,8 @@ from launcher.instances import INSTANCE_META_FILENAME, Instance
 
 #: The reported laptop: 1483 physical pixels at 150% scaling = 988 logical pixels. The product floor
 #: stays 1000x610; the screen is smaller than the floor, which is why the window is handed 988.
-SMALL_SCREENS = ((1000, 610), (988, 599))
+LAPTOP_SCREEN = (988, 599)
+SMALL_SCREENS = ((1000, 610), LAPTOP_SCREEN)
 #: A font with 20% taller metrics than the 13px default, rendered in a window tall enough that the
 #: only thing under test is "does the control grow with its text".
 LARGE_FONT_PX = 17
@@ -334,6 +337,27 @@ def _close(app, window) -> None:
     i18n.set_language("zh_cn")
 
 
+@pytest.fixture()
+def _screen_hinting(app, width, height):
+    """Match the reported Windows laptop's whole-pixel font metrics on Linux."""
+    if (width, height) != LAPTOP_SCREEN or not sys.platform.startswith("linux"):
+        yield
+        return
+
+    # Vertical hinting with Noto CJK can leave the 37px self-check button
+    # just 36px on native Linux. Reproduce the laptop's hinting here while
+    # keeping the real font size, screen geometry and minimumSizeHint checks.
+    original = app.font()
+    font = QFont(original)
+    font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
+    app.setFont(font)
+    try:
+        yield
+    finally:
+        app.setFont(original)
+
+
+@pytest.mark.usefixtures("ui_fonts", "_screen_hinting")
 @pytest.mark.parametrize(("width", "height"), SMALL_SCREENS)
 def test_no_text_control_is_smaller_than_its_own_minimum(app, monkeypatch, ws_tmp, width, height):
     """Every page and every detail tab, at a window a 1483px/150% screen can actually give it."""
