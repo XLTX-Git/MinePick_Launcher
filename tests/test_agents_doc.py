@@ -70,6 +70,17 @@ def test_agents_doc_exists_and_names_the_commands() -> None:
         assert fragment in text, f"AGENTS.md does not mention {fragment!r}"
 
 
+# These release outputs are intentionally absent in a fresh checkout. Keep exact
+# names so a typo or a newly documented path still has to pass the existence check.
+_RELEASE_OUTPUTS = {
+    "dist/",
+    "dist/MinePick_Launcher.exe",
+    "Releases/",
+    "Releases/MinePick_Launcher.exe",
+    "Releases/Source_code.zip",
+}
+
+
 def test_every_repository_path_it_mentions_exists() -> None:
     missing: list[str] = []
     for span in re.findall(r"`([^`\n]+)`", _doc()):
@@ -79,7 +90,7 @@ def test_every_repository_path_it_mentions_exists() -> None:
         if not candidate.startswith(_SEGMENTS):
             continue
         # A directory reference ends with "/" and is checked as a directory.
-        if not (ROOT / candidate).exists():
+        if candidate not in _RELEASE_OUTPUTS and not (ROOT / candidate).exists():
             missing.append(candidate)
     assert not missing, f"AGENTS.md points at paths that do not exist: {sorted(set(missing))}"
 
