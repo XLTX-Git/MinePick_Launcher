@@ -30,23 +30,17 @@ things the change must not trade away:
 from __future__ import annotations
 
 import os
-from pathlib import Path
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 from gui import i18n
 
-FONT_FILES = (    "C:/Windows/Fonts/msyh.ttc",
-    "C:/Windows/Fonts/msyhbd.ttc",
-    "C:/Windows/Fonts/simhei.ttf",
-    "C:/Windows/Fonts/malgun.ttc",
-    "C:/Windows/Fonts/YuGothM.ttc",
-    "C:/Windows/Fonts/meiryo.ttc",
-)
 #: Every language whose "no version selected" sentence fits the 284px single-line budget.
 SINGLE_LINE_LANGUAGES = tuple(code for code, _name in i18n.UI_LANGUAGES if code != "ja_jp")
 #: The widgets below the version label, plus the panel that has to keep all of them.
@@ -67,26 +61,29 @@ def app():
 
 
 @pytest.fixture()
-def launch_page(app, monkeypatch, ws_tmp):
+def launch_page(app, monkeypatch, ws_tmp, ui_fonts):
     """Build a launch page for one language with nothing installed, laid out at the real size."""
-    from PySide6.QtGui import QFontDatabase
-
     from gui.pages.launch_page import LaunchPage
     from gui.theme import apply_theme
 
-    for font_name in FONT_FILES:
-        font_file = Path(font_name)
-        if font_file.exists():
-            QFontDatabase.addApplicationFont(str(font_file))
     monkeypatch.setenv("MCLAUNCHER_DATA_DIR", str(ws_tmp / "data"))
     game = ws_tmp / "game"
     game.mkdir()
     monkeypatch.setenv("MINECRAFT_GAME_DIR", str(game))
-    apply_theme("light", None, None, "default")
     built = []
 
     def build(code: str, *, word_wrap: bool | None = None):
         """A laid-out launch page in the "nothing installed" state ``word_wrap`` selects."""
+        # Keep the real 284px budget and 20px size. The bare Linux runner
+        # substitutes narrow missing glyphs for Japanese and a much wider
+        # Latin face for Segoe UI. Use the fonts provisioned by Full tests.
+        font = None
+        if sys.platform.startswith("linux"):
+            font = "Noto Sans CJK JP" if code in {"ja_jp", "zh_cn", "zh_tw", "ko_kr"} else "Carlito"
+        elif code == "ja_jp" and QFontDatabase.hasFamily("Yu Gothic"):
+            # Select Japanese glyphs directly when this is the only CJK face.
+            font = "Yu Gothic"
+        apply_theme("light", None, font, "default")
         i18n.set_language(code)
         page = LaunchPage()
         page.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)

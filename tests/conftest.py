@@ -271,6 +271,38 @@ def _no_screen_windows():
         application.removeEventFilter(recorder.qt_object)
 
 
+@pytest.fixture(scope="module")
+def ui_fonts(_no_screen_windows):
+    """Register the launcher's Windows font stack for offscreen pixel and layout tests.
+
+    The Windows offscreen plugin can start with an empty font database. In that
+    case Qt gives every glyph a square advance and may draw no letters at all.
+    """
+    from PySide6.QtGui import QFontDatabase
+
+    if os.name != "nt":
+        yield
+        return
+
+    fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    registered = []
+    for name in (
+        "segoeui.ttf", "seguisb.ttf", "segoeuib.ttf",
+        "msyh.ttc", "msyhbd.ttc", "simhei.ttf", "malgun.ttf", "malgun.ttc",
+        "YuGothM.ttc", "meiryo.ttc",
+    ):
+        path = fonts / name
+        if path.is_file():
+            font_id = QFontDatabase.addApplicationFont(str(path))
+            if font_id >= 0:
+                registered.append(font_id)
+    try:
+        yield
+    finally:
+        for font_id in reversed(registered):
+            QFontDatabase.removeApplicationFont(font_id)
+
+
 @pytest.fixture(autouse=True)
 def _assert_no_screen_windows(_no_screen_windows):
     """Run this test only if it put no window on a real desktop.

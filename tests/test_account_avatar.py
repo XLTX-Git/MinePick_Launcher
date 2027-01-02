@@ -284,7 +284,7 @@ def test_no_account_leaves_the_avatar_slot_showing_the_page_background(account_w
     shot.pixmap.save(str(_artifact("slot_without_account.png")))
 
 
-def test_an_account_paints_the_letter_and_the_slot_stops_being_background(account_window, app):
+def test_an_account_paints_the_letter_and_the_slot_stops_being_background(account_window, app, ui_fonts):
     """The other half of the comparison: with an account the slot is filled, and filled readably."""
     from PySide6.QtGui import QColor
 

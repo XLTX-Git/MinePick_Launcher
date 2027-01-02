@@ -331,7 +331,7 @@ def test_long_name_elides_with_the_full_name_in_the_tooltip(app, monkeypatch, ws
             _close(app, window)
 
 
-def test_no_language_squeezes_the_buttons(app, monkeypatch, ws_tmp):
+def test_no_language_squeezes_the_buttons(app, monkeypatch, ws_tmp, ui_fonts):
     window = None
     try:
         window, _game = _window(app, monkeypatch, ws_tmp)

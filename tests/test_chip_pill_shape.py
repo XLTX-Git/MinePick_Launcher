@@ -65,7 +65,7 @@ def _chip_row() -> tuple[QWidget, QPushButton]:
     return window, chips[0]
 
 
-def test_checked_resource_chip_is_a_rounded_pill(app) -> None:
+def test_checked_resource_chip_is_a_rounded_pill(app, ui_fonts) -> None:
     from gui.theme import current_tokens
 
     window, chip = _chip_row()
@@ -85,8 +85,10 @@ def test_checked_resource_chip_is_a_rounded_pill(app) -> None:
         assert image.pixelColor(chip.width() // 2, chip.height() // 2).alpha() == 255
         accent = current_tokens()["ACCENT_BUTTON"].lstrip("#")
         expected = (int(accent[0:2], 16), int(accent[2:4], 16), int(accent[4:6], 16))
-        centre = image.pixelColor(chip.width() // 2, chip.height() // 2)
-        assert (centre.red(), centre.green(), centre.blue()) == expected
+        # The centre pixel can be a white glyph or its antialiased edge.
+        # Sample the solid fill halfway into the 16px horizontal padding.
+        fill = image.pixelColor(8, chip.height() // 2)
+        assert (fill.red(), fill.green(), fill.blue()) == expected
     finally:
         window.close()
         app.processEvents()

@@ -677,7 +677,7 @@ def _popup_alignment(app, theme_name: str) -> tuple[int, int]:
     return bias, abs(ink.left() - field_ink.left())
 
 
-def test_the_selected_row_centres_its_text_and_shares_the_fields_left_edge(app, shaper):
+def test_the_selected_row_centres_its_text_and_shares_the_fields_left_edge(app, shaper, ui_fonts):
     """The report measured a highlight whose text sat low and a text column 3-4px right of the field.
 
     Both are pinned from pixels, in both themes, on the real settings page (资源文件 -> 自动). The
