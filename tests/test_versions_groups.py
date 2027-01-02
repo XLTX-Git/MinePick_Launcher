@@ -448,13 +448,24 @@ def test_loading_more_keeps_the_scroll_position(page, app) -> None:
     The batch is inserted in place precisely so the view stays where it is; clicking a control that sits
     below the fold and landing at the top of the list loses the reader's place.
     """
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import QElapsedTimer, QPoint, Qt
     from PySide6.QtTest import QTest
+
+    def wait_for_layout():
+        # QListView lays out 50 rows per batch. The anchor can still
+        # have an invalid (-1, -1, 0, 0) rectangle after one processEvents().
+        last = page.list.item(page.list.count() - 1)
+        timer = QElapsedTimer()
+        timer.start()
+        app.processEvents()
+        while not page.list.visualItemRect(last).isValid():
+            assert timer.elapsed() < 5000, "the last batch never received a layout"
+            QTest.qWait(5)
 
     page.resize(1000, 610)
     page.show()
     page.expand_group("snapshot")
-    app.processEvents()
+    wait_for_layout()
     bar = page.list.verticalScrollBar()
     bar.setValue(bar.maximum())
     app.processEvents()
@@ -463,13 +474,15 @@ def test_loading_more_keeps_the_scroll_position(page, app) -> None:
 
     # The row that is under the viewport's top edge must still be there afterwards.
     anchor = page.list.item(page.list.indexAt(QPoint(1, 1)).row())
+    assert anchor is not None and page.list.visualItemRect(anchor).isValid()
     anchor_y = page.list.visualItemRect(anchor).top()
     rows_before = len(page.rows)
     QTest.mouseClick(page._load_more_rows["snapshot"], Qt.MouseButton.LeftButton)
-    app.processEvents()
+    wait_for_layout()
 
     assert len(page.rows) > rows_before, "the batch did not load"
     assert bar.value() > 0, f"the list scrolled back to the top ({bar.value()})"
+    assert page.list.visualItemRect(anchor).isValid()
     assert page.list.visualItemRect(anchor).top() == anchor_y, "the reader's row moved"
 
 def test_the_load_more_button_keeps_working_and_its_count_drops(page, app) -> None:
