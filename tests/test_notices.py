@@ -41,10 +41,45 @@ INDEPENDENT_MARKERS = {
 }
 
 
-def test_notices_file_matches_generator() -> None:
-    """THIRD_PARTY_NOTICES.md is generated: it must equal the generator's current output."""
-    import build_third_party_notices as generator
+# Distribution metadata of the build that produced the checked-in notice.
+# Keep this input independent of the Markdown under test. Refresh it alongside
+# the notice when rebuilding with new dependencies (including packaging tools).
+_NOTICE_VERSIONS = {
+    "PySide6": "6.11.1",
+    "shiboken6": "6.11.1",
+    "httpx": "0.28.1",
+    "msal": "1.37.0",
+    "pydantic": "2.13.4",
+    "platformdirs": "4.11.2",
+    "tenacity": "9.1.4",
+    "rich": "15.0.0",
+    "packaging": "26.3",
+    "cryptography": "50.0.0",
+    "truststore": "0.10.4",
+    "anyio": "4.14.2",
+    "certifi": "2026.7.22",
+    "httpcore": "1.0.9",
+    "h11": "0.16.0",
+    "idna": "3.18",
+    "pytest": "9.1.1",
+    "respx": "0.23.1",
+    "ruff": "0.16.3",
+    "pyinstaller": "6.22.0",
+}
 
+
+def test_notices_file_matches_generator(monkeypatch) -> None:
+    """Reproduce the entire notice with the release's inputs, independent of the test host."""
+    from types import SimpleNamespace
+
+    import build_third_party_notices as generator
+    from packaging.requirements import Requirement
+
+    for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            requirement = Requirement(line)
+            assert _NOTICE_VERSIONS[requirement.name] in requirement.specifier, line
+    monkeypatch.setattr(generator, "metadata", SimpleNamespace(version=_NOTICE_VERSIONS.__getitem__))
     expected = generator.render()
     actual = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert actual == expected, "run: python tools/build_third_party_notices.py"
