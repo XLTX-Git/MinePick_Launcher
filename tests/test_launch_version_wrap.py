@@ -149,7 +149,10 @@ def test_the_other_eight_languages_keep_their_one_line_layout(launch_page):
         assert label.fontMetrics().horizontalAdvance(label.text()) <= label.width(), (
             f"{code}: the sentence no longer fits one line, so this test is out of date"
         )
-        assert label.height() == label.fontMetrics().height()
+        # QFontMetrics.height() rounds font metrics to the nearest pixel.
+        # QLabel lays out a whole line, rounding up (Carlito at 20px: 24.39 -> 25).
+        single_line = label.fontMetrics().size(Qt.TextFlag.TextSingleLine, label.text())
+        assert label.height() == single_line.height(), f"{code}: expected one line"
         assert _needed_height(label) == label.height()
         assert _geometry(label, wrapped) == _geometry(plain.version_label, plain)
         for name in BELOW_LABEL:
