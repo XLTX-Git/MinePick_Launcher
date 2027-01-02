@@ -107,7 +107,6 @@ def test_neoforge_versions():
 
 
 @respx.mock
-@respx.mock
 def test_neoforge_takes_whichever_host_answers_first():
     """Both hosts are asked at once; the slow one is abandoned instead of waited for.
 
@@ -197,6 +196,7 @@ def test_neoforge_reports_when_both_hosts_fail():
         list_loader_versions("neoforge", "1.20.2")
 
 
+@respx.mock
 def test_neoforge_game_versions():
     respx.get(
         "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/maven-metadata.xml"
