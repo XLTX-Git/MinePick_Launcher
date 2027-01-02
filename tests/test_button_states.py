@@ -191,13 +191,16 @@ def test_a_dialogs_default_button_is_marked_and_visibly_different(app, host, mod
     box.setIcon(QMessageBox.Icon.Question)
     box.setText("仍有 1 个下载任务正在进行，确定要退出吗？")
     cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
-    confirm = box.addButton("退出", QMessageBox.ButtonRole.AcceptRole)
+    # Compare the complete images with identical ink. Real CJK glyphs for
+    # 取消 and 退出 differ even when both buttons have the same styling.
+    confirm = box.addButton(cancel.text(), QMessageBox.ButtonRole.AcceptRole)
     box.setDefaultButton(cancel)
     box.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
     box.show()
     _polish(cancel)
     _polish(confirm)
 
+    assert box.defaultButton() is cancel and cancel.isDefault() and not confirm.isDefault()
     before_cancel = _grab(cancel)
     before_confirm = _grab(confirm)
     assert bytes(before_cancel.constBits()) == bytes(before_confirm.constBits()), (
